@@ -1,10 +1,9 @@
 import { createStore } from "./createStore.js";
 import { api, getRole, getUser } from "../api.js";
-import { fetchEmergencyReports } from "../services/emergencyService.js";
 import { listMessages } from "../services/messageService.js";
 import { isOnline } from "../utils/network.js";
 
-// Notifications ng Coordinator (local + live backend sync for complaints & messages).
+// Notifications ng Coordinator (local + live backend sync for parcels & messages).
 // Ang Coordinator ang gumagawa ng announcements kaya HINDI dapat nagno-notif sa sarili niya ang announcements.
 function purgeSelfAnnouncements(list) {
   if (!Array.isArray(list)) return [];
@@ -13,6 +12,17 @@ function purgeSelfAnnouncements(list) {
     const title = String(n.title || "").trim().toLowerCase();
     if (n.kind === "announcement" || n.category === "announcements") return false;
     if (title.startsWith("announcement sent:")) return false;
+    // Purge any stale cached emergency/complaint notifications
+    if (
+      n.kind === "emergency" ||
+      n.category === "emergency" ||
+      n.kind === "complaint" ||
+      String(n.id || "").startsWith("emergency:") ||
+      String(n.to || "").startsWith("/emergency-reports") ||
+      String(n.to || "").includes("/report-emergency")
+    ) {
+      return false;
+    }
     return true;
   });
 }
@@ -60,38 +70,12 @@ export async function syncCoordinatorNotificationsFromServer() {
   notifSyncStore.set((s) => ({ ...s, syncing: true }));
   try {
     const me = Number(getUser()?.user_id);
-    const [emergencyRes, messages, parcelsRes] = await Promise.all([
-      fetchEmergencyReports().catch(() => ({ reports: [] })),
+    const [messages, parcelsRes] = await Promise.all([
       listMessages().catch(() => []),
       api("/parcels").catch(() => null),
     ]);
 
     const incoming = [];
-    const emergencyReports = Array.isArray(emergencyRes?.reports) ? emergencyRes.reports : [];
-
-    emergencyReports.forEach((r) => {
-      if (!r?.report_code) return;
-      const senderRole = String(r.reporter_role || "").toLowerCase() === "seller" ? "seller" : "rider";
-      const roleLabel = senderRole === "seller" ? "Seller" : "Rider";
-      const tsVal = new Date(r.created_at || Date.now()).getTime() || Date.now();
-      const status = String(r.status || "NEW").toUpperCase();
-      incoming.push({
-        id: `emergency:${r.report_code}`,
-        kind: "emergency",
-        category: "emergency",
-        priority: "high",
-        reportCode: r.report_code,
-        reporterRole: senderRole,
-        emergencyStatus: status,
-        icon: "triangle-alert",
-        tone: "red",
-        read: status !== "NEW",
-        title: `${r.report_code}: ${r.subject || "Emergency Report"}`,
-        text: `${roleLabel} ${r.reporter_name || roleLabel} · ${r.category || "Emergency"}`,
-        ts: tsVal,
-        to: `/emergency-reports?report=${encodeURIComponent(r.report_code)}`,
-      });
-    });
 
     if (Array.isArray(messages) && me) {
       messages
@@ -217,15 +201,6 @@ export async function syncCoordinatorNotificationsFromServer() {
 
 export function classifyNotification(n, isAnnouncement = false) {
   if (isAnnouncement) return "announcements";
-  if (
-    n?.category === "emergency" ||
-    n?.kind === "emergency" ||
-    n?.priority === "high" ||
-    String(n?.to || "").startsWith("/emergency-reports") ||
-    String(n?.to || "").includes("/report-emergency")
-  ) {
-    return "emergency";
-  }
   if (n?.category === "announcements") return "announcements";
   if (n?.category === "messages") return "messages";
   if (n?.category === "verification") return "verification";
@@ -235,13 +210,8 @@ export function classifyNotification(n, isAnnouncement = false) {
   if (n?.kind === "announcement" || txt.includes("announcement")) return "announcements";
   if (
     n?.kind === "message" ||
-    n?.kind === "complaint" ||
-    n?.to === "/complaints" ||
     n?.to === "/messages" ||
     txt.includes("message") ||
-    txt.includes("complaint") ||
-    txt.includes("urgent request") ||
-    txt.includes("a request") ||
     txt.includes("reply")
   ) {
     return "messages";

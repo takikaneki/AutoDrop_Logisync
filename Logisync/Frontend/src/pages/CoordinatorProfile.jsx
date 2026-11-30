@@ -273,13 +273,6 @@ export default function CoordinatorProfile() {
                 label="Analytics"
                 to="/analytics"
               />
-              <MenuRow
-                icon="triangle-alert"
-                iconTone="brand"
-                label="Emergency Reports"
-                sublabel="Review Seller & Rider alerts"
-                to="/emergency-reports"
-              />
             </div>
           </div>
 

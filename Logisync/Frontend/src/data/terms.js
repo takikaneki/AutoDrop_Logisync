@@ -52,7 +52,7 @@ export const TERMS_SECTIONS = [
       "Access to LogiSync is strictly role-based. Every user must perform their duties in good faith according to their assigned system role:",
     ],
     bullets: [
-      "Coordinators: Responsible for provisioning and managing Seller and Rider accounts, reviewing parcel registrations, inspecting uploaded packing video proofs against declared contents, evaluating discreet handling requests, assigning verified parcels to Riders, monitoring hub operations, and resolving in-app complaints or urgent requests.",
+      "Coordinators: Responsible for provisioning and managing Seller and Rider accounts, reviewing parcel registrations, inspecting uploaded packing video proofs against declared contents, evaluating discreet handling requests, assigning verified parcels to Riders, monitoring hub operations, and coordinating with Sellers and Riders via in-app messages.",
       "Sellers: Responsible for registering legitimate parcels with valid 11-digit transaction numbers, entering accurate receiver names, contact numbers, and complete Trece Martires City, Cavite delivery addresses, truthfully declaring parcel content categories, and uploading clear, unedited packing video proofs prior to dispatch.",
       "Riders: Responsible for scanning parcel QR codes upon pickup and dispatch, handling assigned parcels with care, respecting approved discreet handling labels, delivering parcels to the designated Trece Martires City address, and recording truthful delivery outcomes (Delivered or Failed with accurate notes).",
     ],
@@ -136,7 +136,7 @@ export const PRIVACY_SECTIONS = [
     bullets: [
       "Account & Profile Information: Full name, email address, encrypted password hash, assigned role (Coordinator, Seller, or Rider), account verification status, contact phone number, Seller shop name, and Rider operational details (assigned zone, vehicle type, and plate number).",
       "Customer / Receiver & Parcel Data: Receiver full name, contact number, structured delivery address (house/unit number and street name, barangay in Trece Martires City, and province of Cavite), 11-digit transaction number, declared content category, item description, and discreet handling reason. Sellers may also store returning receiver details in their scoped customer directory for auto-fill convenience.",
-      "Verification Media & Operational Logs: Packing video proof files uploaded by Sellers, Coordinator verification decisions and remarks, QR scan timestamps, delivery status updates and notes, in-app messages and complaints, and system audit logs (including the user's acceptance status, policy version, and date/time of agreement to these policies).",
+      "Verification Media & Operational Logs: Packing video proof files uploaded by Sellers, Coordinator verification decisions and remarks, QR scan timestamps, delivery status updates and notes, in-app messages, and system audit logs (including the user's acceptance status, policy version, and date/time of agreement to these policies).",
     ],
   },
   {
@@ -150,7 +150,7 @@ export const PRIVACY_SECTIONS = [
       "Parcel Verification & Fraud Prevention: Enabling Coordinators to compare declared parcel contents and discreet handling requests against uploaded packing video proofs.",
       "Last-Mile Delivery Coordination: Providing Riders with accurate receiver contact numbers and Trece Martires City barangay/street addresses to complete deliveries and handle rescheduling.",
       "Recipient Privacy Protection: Masking sensitive item descriptions on Rider views when Discreet Handling is approved by the Coordinator.",
-      "System Accountability & Support: Maintaining an audit trail of verifications, status changes, and user actions, and resolving inquiries or complaints submitted through the platform.",
+      "System Accountability & Support: Maintaining an audit trail of verifications, status changes, and user actions, and resolving support inquiries submitted through the platform.",
     ],
   },
   {
@@ -190,7 +190,7 @@ export const PRIVACY_SECTIONS = [
     title: "7. Data Subject Rights & How to Contact Us",
     paragraphs: [
       "Consistent with Republic Act No. 10173 (Data Privacy Act of 2012), users have the right to be informed, to access their personal information held in LogiSync, to request correction of inaccurate or outdated profile or receiver details, and to request account or record deletion when legally and operationally applicable.",
-      "How to Exercise Your Rights or Raise Privacy Concerns: Users may update their profile information in Settings, edit saved customer details during parcel creation, or submit requests for data access, correction, or privacy inquiries directly to the System Coordinator through the 'Contact Us' button on the Sign-In page or the in-app 'Messages' and 'Complaints / Urgent Request' modules.",
+      "How to Exercise Your Rights or Raise Privacy Concerns: Users may update their profile information in Settings, edit saved customer details during parcel creation, or submit requests for data access, correction, or privacy inquiries directly to the System Coordinator through the 'Contact Us' button on the Sign-In page or the in-app 'Messages' module.",
     ],
   },
 ];

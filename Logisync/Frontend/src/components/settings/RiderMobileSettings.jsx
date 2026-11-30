@@ -935,7 +935,7 @@ export default function RiderMobileSettings({ role = "rider" }) {
                   </div>
 
                   {[
-                    ["soundMessages", "notifyMessages", "messages", "Messages & Complaints"],
+                    ["soundMessages", "notifyMessages", "messages", "Messages"],
                     ["soundAnnouncements", "notifyAnnouncements", "announcements", "Hub Announcements"],
                   ].map(([soundKey, catKey, toneKey, label]) => {
                     const categoryActive = notificationsOn && prefs[catKey] !== false;

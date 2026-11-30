@@ -175,13 +175,6 @@ export default function SellerProfile() {
                 label="Analytics"
                 to="/seller/analytics"
               />
-              <MenuRow
-                icon="triangle-alert"
-                iconTone="brand"
-                label="Report Emergency"
-                sublabel="Alert hub coordinators immediately"
-                to="/seller/report-emergency"
-              />
             </div>
           </div>
 

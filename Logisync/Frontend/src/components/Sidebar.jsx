@@ -8,7 +8,6 @@ import { toggleDark, usePrefs, useT } from "../store/prefs.js";
 import { useProfile } from "../store/profile.js";
 import { getUser } from "../api.js";
 import { listMessages } from "../services/messageService.js";
-import { fetchUnreviewedEmergencyCount } from "../services/emergencyService.js";
 import { SPX_LOGO_DATA_URL } from "../data/spxLogo.js";
 import { useSidebarTooltip } from "./layout/SidebarTooltip.jsx";
 import Icon from "./Icon.jsx";
@@ -18,6 +17,7 @@ const groups = [
     title: "Overview",
     links: [
       { to: "/dashboard", icon: "house", label: "Dashboard" },
+      { to: "/analytics", icon: "chart-no-axes-column", label: "Analytics" },
       { to: "/audit", icon: "history", label: "Activity Log" },
     ],
   },
@@ -41,7 +41,6 @@ const groups = [
     title: "Communication",
     links: [
       { to: "/messages", icon: "message-circle", label: "Messages" },
-      { to: "/emergency-reports", icon: "triangle-alert", label: "Emergency Reports", badge: "emergencies" },
       { to: "/notifications", icon: "bell", label: "Notifications", badge: "notifications" },
     ],
   },
@@ -60,7 +59,6 @@ export default function Sidebar({ collapsed, mobileOpen = false, onClose, onClos
   const [announceOpen, setAnnounceOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [unreadConversations, setUnreadConversations] = useState(0);
-  const [unreviewedEmergencies, setUnreviewedEmergencies] = useState(0);
   const currentUserId = Number(getUser()?.user_id);
   const { tipProps, Tooltip } = useSidebarTooltip(collapsed);
 
@@ -68,10 +66,7 @@ export default function Sidebar({ collapsed, mobileOpen = false, onClose, onClos
     let mounted = true;
     const refreshCounts = async () => {
       try {
-        const [messages, emergencyCount] = await Promise.all([
-          listMessages().catch(() => []),
-          fetchUnreviewedEmergencyCount().catch(() => 0),
-        ]);
+        const messages = await listMessages().catch(() => []);
         if (!mounted) return;
         const senders = new Set(
           messages
@@ -79,23 +74,20 @@ export default function Sidebar({ collapsed, mobileOpen = false, onClose, onClos
             .map((m) => Number(m.sender_id))
         );
         setUnreadConversations(senders.size);
-        setUnreviewedEmergencies(Number(emergencyCount) || 0);
       } catch {
         // Keep the sidebar usable
       }
     };
     refreshCounts();
     const timer = setInterval(refreshCounts, 15000);
-    window.addEventListener("logisync:emergency-updated", refreshCounts);
     return () => {
       mounted = false;
       clearInterval(timer);
-      window.removeEventListener("logisync:emergency-updated", refreshCounts);
     };
   }, [currentUserId]);
 
   const unread = useNotifications().filter((n) => !n.read).length;
-  const badges = { messages: unreadConversations, notifications: unread, emergencies: unreviewedEmergencies };
+  const badges = { messages: unreadConversations, notifications: unread };
 
   const navClass = ({ isActive }) =>
     `group relative flex items-center rounded-[10px] py-[11px] text-[14px] transition ${

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getRole, getUser } from "../api.js";
-import { fetchEmergencyReports } from "../services/emergencyService.js";
 import { fetchMyRiderParcels } from "../services/deliveryService.js";
 import { listMessages } from "../services/messageService.js";
 import { listParcels } from "../services/parcelService.js";
@@ -15,14 +14,12 @@ import { createStore } from "./createStore.js";
 //   1. Announcements na naka-target sa Sellers (toSellers === true).
 //   2. Sariling parcels lang (seller_id === me): Video Verification status (VERIFIED / REUPLOAD_REQUESTED / REJECTED),
 //      Return to Hub (RTH), at Delivered status. (HINDI kasama ang Rider last-mile Delivery Rescheduled attempts).
-//   3. Sagot / status update ng Coordinator sa sariling Complaints / Requests ng Seller.
-//   4. Unread Direct Messages para sa Seller.
+//   3. Unread Direct Messages para sa Seller.
 // - RIDER:
 //   1. Announcements na naka-target sa Riders (toRiders === true).
 //   2. Sariling assigned/scanned parcels lang (rider_id === me): Assigned parcels, Delivery Rescheduled (Day 1/2),
 //      Return to Hub (RTH), at Delivery Hold.
-//   3. Sagot / status update ng Coordinator sa sariling Complaints / Urgent Requests ng Rider.
-//   4. Unread Direct Messages para sa Rider.
+//   3. Unread Direct Messages para sa Rider.
 
 const readStore = createStore({}, "pt-portal-read");
 const uid = () => String(getUser()?.user_id ?? "");
@@ -67,7 +64,9 @@ export function usePortalNotifications(roleProp) {
     [activeRole]
   );
   const [remote, setRemote] = useState(() =>
-    Array.isArray(cachedRemote?.data) ? cachedRemote.data : []
+    Array.isArray(cachedRemote?.data)
+      ? cachedRemote.data.filter((n) => n && n.kind !== "emergency" && n.category !== "emergency")
+      : []
   );
   const [serverRiderParcels, setServerRiderParcels] = useState([]);
   const [loading, setLoading] = useState(() => Boolean(isOnline() && !cachedRemote?.data));
@@ -110,40 +109,7 @@ export function usePortalNotifications(roleProp) {
           );
       }
 
-      // 2. Emergency Report status updates from Coordinator for this Seller/Rider
-      const emrRes = await fetchEmergencyReports().catch(() => ({ reports: [] }));
-      const myEmergencies = Array.isArray(emrRes?.reports) ? emrRes.reports : [];
-      myEmergencies.forEach((r) => {
-        if (!r?.report_code) return;
-        const status = String(r.status || "NEW").toUpperCase();
-        const history = Array.isArray(r.history) ? r.history : [];
-        const coordUpdates = history.filter((h) => h.actor_role === "coordinator");
-        if (status === "NEW" && coordUpdates.length === 0) return;
-
-        const statusLabel =
-          status === "RESOLVED"
-            ? "Resolved"
-            : status === "IN_PROGRESS"
-              ? "In Progress"
-              : status === "ACKNOWLEDGED"
-                ? "Acknowledged"
-                : "Updated";
-        const latestCoord = coordUpdates.length ? coordUpdates[coordUpdates.length - 1] : null;
-        next.push({
-          id: `emr:${r.report_code}:${status}:${history.length}`,
-          kind: "emergency",
-          category: "emergency",
-          priority: "high",
-          icon: status === "RESOLVED" ? "circle-check" : "triangle-alert",
-          tone: status === "RESOLVED" ? "green" : "red",
-          title: `Emergency ${r.report_code} · ${statusLabel}`,
-          text: latestCoord?.note || `${r.category || "Emergency"}: ${r.subject || "Coordinator updated your report"}`,
-          ts: new Date(r.updated_at || r.created_at || Date.now()).getTime() || Date.now(),
-          to: `/${activeRole}/report-emergency`,
-        });
-      });
-
-      // 3. SELLER: Sariling parcels lang mula sa backend (verification, RTH, delivered — WALANG rider reschedule spam)
+      // 2. SELLER: Sariling parcels lang mula sa backend (verification, RTH, delivered — WALANG rider reschedule spam)
       if (activeRole === "seller") {
         const parcels = await listParcels().catch(() => []);
         if (Array.isArray(parcels)) {

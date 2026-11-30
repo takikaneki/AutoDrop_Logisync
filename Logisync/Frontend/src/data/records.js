@@ -1,4 +1,4 @@
-// Mock records para sa Parcels, Riders, Sellers, Complaints. Pareho ang bilang ng Parcels page (248):
+// Mock records para sa Parcels, Riders, Sellers. Pareho ang bilang ng Parcels page (248):
 // 156 In Transit, 82 Delivered, 10 Failed Delivery.
 // TODO: palitan ng fetch("/api/...") kapag may list endpoints na ang Express API.
 
@@ -25,7 +25,5 @@ export const sellers = [
 ];
 
 export const parcels = [];
-
-export const complaints = [];
 
 export const reportHistory = [];

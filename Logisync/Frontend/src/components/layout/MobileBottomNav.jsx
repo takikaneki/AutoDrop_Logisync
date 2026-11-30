@@ -114,8 +114,6 @@ export default function MobileBottomNav({ role = "coordinator" }) {
       pathname.startsWith("/rider/profile") ||
       pathname.startsWith("/rider/settings") ||
       pathname.startsWith("/rider/analytics") ||
-      pathname.startsWith("/rider/complaints") ||
-      pathname.startsWith("/rider/report-emergency") ||
       pathname.startsWith("/rider/help") ||
       pathname.startsWith("/rider/activity");
 
@@ -135,8 +133,6 @@ export default function MobileBottomNav({ role = "coordinator" }) {
       pathname.startsWith("/seller/profile") ||
       pathname.startsWith("/seller/settings") ||
       pathname.startsWith("/seller/analytics") ||
-      pathname.startsWith("/seller/complaints") ||
-      pathname.startsWith("/seller/report-emergency") ||
       pathname.startsWith("/seller/help") ||
       pathname.startsWith("/seller/activity");
 
@@ -156,8 +152,6 @@ export default function MobileBottomNav({ role = "coordinator" }) {
     pathname.startsWith("/settings") ||
     pathname.startsWith("/analytics") ||
     pathname.startsWith("/accounts") ||
-    pathname.startsWith("/complaints") ||
-    pathname.startsWith("/emergency-reports") ||
     pathname.startsWith("/help") ||
     pathname.startsWith("/audit") ||
     pathname.startsWith("/riders") ||

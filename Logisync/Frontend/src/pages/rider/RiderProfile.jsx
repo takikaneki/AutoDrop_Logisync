@@ -112,137 +112,130 @@ export default function RiderProfile() {
         {showProfileSkeleton ? (
           <ProfileHeaderSkeleton />
         ) : (
-        <section className="relative z-10 flex flex-col items-center text-center min-[821px]:flex-row min-[821px]:items-center min-[821px]:justify-between min-[821px]:gap-6 min-[821px]:border-b min-[821px]:border-slate-200/80 min-[821px]:pb-6 min-[821px]:text-left min-[821px]:dark:border-night-line">
-          <div className="flex flex-col items-center min-[821px]:flex-row min-[821px]:items-center min-[821px]:gap-5">
-            <div className="relative shrink-0">
-              <div className="rounded-full bg-white p-1 shadow-sm ring-2 ring-brand/25 dark:bg-night-panel">
-                <UserAvatar className="h-[88px] w-[88px] text-[30px]" />
+          <section className="relative z-10 flex flex-col items-center text-center min-[821px]:flex-row min-[821px]:items-center min-[821px]:justify-between min-[821px]:gap-6 min-[821px]:border-b min-[821px]:border-slate-200/80 min-[821px]:pb-6 min-[821px]:text-left min-[821px]:dark:border-night-line">
+            <div className="flex flex-col items-center min-[821px]:flex-row min-[821px]:items-center min-[821px]:gap-5">
+              <div className="relative shrink-0">
+                <div className="rounded-full bg-white p-1 shadow-sm ring-2 ring-brand/25 dark:bg-night-panel">
+                  <UserAvatar className="h-[88px] w-[88px] text-[30px]" />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/rider/settings?section=account")}
+                  aria-label="Edit Profile"
+                  title="Edit Profile"
+                  className="absolute right-0 bottom-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-[#0f172a] text-white shadow-md transition active:scale-95 hover:bg-brand dark:border-night-panel"
+                >
+                  <Icon name="pencil" className="text-[11px]" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate("/rider/settings?section=account")}
-                aria-label="Edit Profile"
-                title="Edit Profile"
-                className="absolute right-0 bottom-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-[#0f172a] text-white shadow-md transition active:scale-95 hover:bg-brand dark:border-night-panel"
-              >
-                <Icon name="pencil" className="text-[11px]" />
-              </button>
+
+              <div className="min-w-0">
+                <h1 className="mt-3.5 max-w-full truncate px-2 text-[21px] font-extrabold tracking-tight text-[#0f172a] dark:text-white min-[821px]:mt-0 min-[821px]:px-0 min-[821px]:text-[24px]">
+                  {profile.name}
+                </h1>
+                <p className="mt-0.5 text-[13.5px] font-semibold text-slate-500 dark:text-[#b8b0a8]">
+                  Rider · <span className="font-mono">{riderId}</span>
+                </p>
+              </div>
             </div>
 
-            <div className="min-w-0">
-              <h1 className="mt-3.5 max-w-full truncate px-2 text-[21px] font-extrabold tracking-tight text-[#0f172a] dark:text-white min-[821px]:mt-0 min-[821px]:px-0 min-[821px]:text-[24px]">
-                {profile.name}
-              </h1>
-              <p className="mt-0.5 text-[13.5px] font-semibold text-slate-500 dark:text-[#b8b0a8]">
-                Rider · <span className="font-mono">{riderId}</span>
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate("/rider/settings?section=account")}
-            className="mt-3.5 inline-flex shrink-0 items-center gap-2 rounded-lg border border-brand/40 bg-white px-4 py-2 text-[13px] font-semibold text-brand shadow-xs transition active:scale-95 hover:bg-brand hover:text-white dark:bg-night-panel dark:hover:bg-brand min-[821px]:mt-0"
-          >
-            <Icon name="pencil" className="text-[12px]" />
-            <span>Edit Profile</span>
-          </button>
-        </section>
+            <button
+              type="button"
+              onClick={() => navigate("/rider/settings?section=account")}
+              className="mt-3.5 inline-flex shrink-0 items-center gap-2 rounded-lg border border-brand/40 bg-white px-4 py-2 text-[13px] font-semibold text-brand shadow-xs transition active:scale-95 hover:bg-brand hover:text-white dark:bg-night-panel dark:hover:bg-brand min-[821px]:mt-0"
+            >
+              <Icon name="pencil" className="text-[12px]" />
+              <span>Edit Profile</span>
+            </button>
+          </section>
         )}
 
         {/* Sectioned Rider Profile Menu */}
         <nav aria-label="Rider profile menu" className="relative z-10 mt-6 space-y-3">
           <div className="space-y-3">
             {/* ACCOUNT & SECURITY */}
-          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.04)] dark:border-night-line dark:bg-night-panel">
-            <SectionLabel>Account &amp; Security</SectionLabel>
-            <div className="divide-y divide-slate-100 dark:divide-night-line">
-              <MenuRow
-                icon="user-round"
-                label="Personal Information"
-                to="/rider/settings?section=account"
-              />
+            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.04)] dark:border-night-line dark:bg-night-panel">
+              <SectionLabel>Account &amp; Security</SectionLabel>
+              <div className="divide-y divide-slate-100 dark:divide-night-line">
+                <MenuRow
+                  icon="user-round"
+                  label="Personal Information"
+                  to="/rider/settings?section=account"
+                />
+              </div>
             </div>
-          </div>
 
-          {/* OPERATIONS */}
-          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.04)] dark:border-night-line dark:bg-night-panel">
-            <SectionLabel>Operations</SectionLabel>
-            <div className="divide-y divide-slate-100 dark:divide-night-line">
-              <MenuRow
-                icon="chart-no-axes-column"
-                label="Analytics"
-                to="/rider/analytics"
-              />
-              <MenuRow
-                icon="triangle-alert"
-                iconTone="brand"
-                label="Report Emergency"
-                sublabel="Alert hub coordinators immediately"
-                to="/rider/report-emergency"
-              />
+            {/* OPERATIONS */}
+            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.04)] dark:border-night-line dark:bg-night-panel">
+              <SectionLabel>Operations</SectionLabel>
+              <div className="divide-y divide-slate-100 dark:divide-night-line">
+                <MenuRow
+                  icon="chart-no-axes-column"
+                  label="Analytics"
+                  to="/rider/analytics"
+                />
+              </div>
             </div>
-          </div>
 
           </div>
 
           <div className="space-y-3 min-[821px]:space-y-4">
             {/* PREFERENCES */}
-          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.04)] dark:border-night-line dark:bg-night-panel">
-            <SectionLabel>Preferences</SectionLabel>
-            <div className="divide-y divide-slate-100 dark:divide-night-line">
-              <MenuRow icon="settings" label="Settings" to="/rider/settings" />
+            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.04)] dark:border-night-line dark:bg-night-panel">
+              <SectionLabel>Preferences</SectionLabel>
+              <div className="divide-y divide-slate-100 dark:divide-night-line">
+                <MenuRow icon="settings" label="Settings" to="/rider/settings" />
+              </div>
             </div>
-          </div>
 
-          {/* INFORMATION */}
-          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.04)] dark:border-night-line dark:bg-night-panel">
-            <SectionLabel>Information</SectionLabel>
-            <div className="divide-y divide-slate-100 dark:divide-night-line">
-              <MenuRow
-                icon="shield-check"
-                label="Privacy Policy"
-                to="/rider/settings?section=privacy"
-              />
-              <MenuRow
-                icon="info"
-                label="About LOGISYNC"
-                to="/rider/settings?section=about"
-              />
+            {/* INFORMATION */}
+            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.04)] dark:border-night-line dark:bg-night-panel">
+              <SectionLabel>Information</SectionLabel>
+              <div className="divide-y divide-slate-100 dark:divide-night-line">
+                <MenuRow
+                  icon="shield-check"
+                  label="Privacy Policy"
+                  to="/rider/settings?section=privacy"
+                />
+                <MenuRow
+                  icon="info"
+                  label="About LOGISYNC"
+                  to="/rider/settings?section=about"
+                />
+              </div>
             </div>
-          </div>
 
-          {/* SUPPORT */}
-          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.04)] dark:border-night-line dark:bg-night-panel">
-            <SectionLabel>Support</SectionLabel>
-            <div className="divide-y divide-slate-100 dark:divide-night-line">
-              <MenuRow icon="circle-help" label="FAQs" to="/rider/help#faq" />
-              <MenuRow
-                icon="headset"
-                iconTone="brand"
-                label="Need Help?"
-                sublabel="Contact Support"
-                onClick={() => setContactOpen(true)}
-              />
+            {/* SUPPORT */}
+            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.04)] dark:border-night-line dark:bg-night-panel">
+              <SectionLabel>Support</SectionLabel>
+              <div className="divide-y divide-slate-100 dark:divide-night-line">
+                <MenuRow icon="circle-help" label="FAQs" to="/rider/help#faq" />
+                <MenuRow
+                  icon="headset"
+                  iconTone="brand"
+                  label="Need Help?"
+                  sublabel="Contact Support"
+                  onClick={() => setContactOpen(true)}
+                />
+              </div>
             </div>
-          </div>
 
-          {/* Log Out Row */}
-          <button
-            type="button"
-            onClick={() => setLogoutOpen(true)}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-red-200/80 bg-[#fff4f2] px-4 py-3.5 text-left transition active:scale-[0.99] hover:bg-red-50 dark:border-red-900/40 dark:bg-red-950/25 dark:hover:bg-red-950/40"
-          >
-            <span className="flex min-w-0 items-center gap-3.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#d94747] shadow-2xs dark:bg-red-950/50 dark:text-red-300">
-                <Icon name="log-out" className="text-[15px]" />
+            {/* Log Out Row */}
+            <button
+              type="button"
+              onClick={() => setLogoutOpen(true)}
+              className="flex w-full items-center justify-between gap-3 rounded-2xl border border-red-200/80 bg-[#fff4f2] px-4 py-3.5 text-left transition active:scale-[0.99] hover:bg-red-50 dark:border-red-900/40 dark:bg-red-950/25 dark:hover:bg-red-950/40"
+            >
+              <span className="flex min-w-0 items-center gap-3.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#d94747] shadow-2xs dark:bg-red-950/50 dark:text-red-300">
+                  <Icon name="log-out" className="text-[15px]" />
+                </span>
+                <span className="truncate text-[14.5px] font-bold text-[#c23a3a] dark:text-red-300">
+                  Log Out
+                </span>
               </span>
-              <span className="truncate text-[14.5px] font-bold text-[#c23a3a] dark:text-red-300">
-                Log Out
-              </span>
-            </span>
-            <Icon name="chevron-right" className="shrink-0 text-[12px] text-[#d94747]/70" />
-          </button>
+              <Icon name="chevron-right" className="shrink-0 text-[12px] text-[#d94747]/70" />
+            </button>
           </div>
         </nav>
       </div>

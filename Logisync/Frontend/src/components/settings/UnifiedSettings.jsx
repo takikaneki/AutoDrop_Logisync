@@ -225,7 +225,7 @@ export default function UnifiedSettings() {
     ? "password security change password".includes(q)
     : activeNav === "account-info" || activeNav === "password" || activeNav === "status";
   const showNotifications = isSearching
-    ? "notifications channels in-app popup browser push permission sound volume preview parcel verification messages complaints announcements".includes(
+    ? "notifications channels in-app popup browser push permission sound volume preview parcel verification messages announcements".includes(
         q
       )
     : activeNav === "notifications";
@@ -825,7 +825,7 @@ export default function UnifiedSettings() {
                               Browser Push Notifications
                             </strong>
                             <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[10.5px] font-bold text-brand">
-                              Announcements &amp; Emergencies
+                              Hub Announcements
                             </span>
                             <span
                               className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
@@ -841,7 +841,7 @@ export default function UnifiedSettings() {
                           </div>
                           <span className="mt-0.5 block text-[12px] text-[#64748b] dark:text-[#b8b0a8]">
                             {roleKey === "coordinator"
-                              ? "Receive high-priority desktop browser push alerts for incoming Seller/Rider Emergency Reports and Hub Announcements."
+                              ? "Receive desktop browser push alerts for Hub Announcements."
                               : "Receive desktop browser push alerts when a Coordinator publishes a Hub Announcement."}
                           </span>
                         </div>
@@ -965,7 +965,7 @@ export default function UnifiedSettings() {
                             Alert Volume
                           </strong>
                           <span className="text-[12px] text-[#64748b] dark:text-[#b8b0a8]">
-                            Adjust sound loudness for Messages &amp; Complaints and Hub Announcements.
+                            Adjust sound loudness for Messages and Hub Announcements.
                           </span>
                         </div>
                         <span className="rounded-md bg-brand-soft px-2 py-0.5 text-[12px] font-bold text-brand">
@@ -988,7 +988,7 @@ export default function UnifiedSettings() {
                     </div>
 
                     {[
-                      ["soundMessages", "notifyMessages", "messages", "Messages & Complaints"],
+                      ["soundMessages", "notifyMessages", "messages", "Messages"],
                       ["soundAnnouncements", "notifyAnnouncements", "announcements", "Hub Announcements"],
                     ].map(([soundKey, catKey, toneKey, label]) => {
                       const categoryActive = notificationsOn && prefs[catKey] !== false;
