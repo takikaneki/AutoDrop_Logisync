@@ -78,9 +78,10 @@ async function authenticateToken(req, res, next) {
       });
     }
 
-    // Invalidate tokens minted prior to a session_version bump (e.g. deactivation or password reset)
+    // Invalidate legacy tokens missing session_version or tokens minted prior to a session_version bump
     if (
-      decoded.session_version !== undefined &&
+      decoded.session_version === undefined ||
+      decoded.session_version === null ||
       Number(decoded.session_version) !== Number(dbUser.session_version || 1)
     ) {
       return res.status(401).json({

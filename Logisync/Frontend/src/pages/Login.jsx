@@ -15,11 +15,7 @@ import {
   getTermsRecord,
   saveTermsRecord,
 } from "../data/terms.js";
-import {
-  clearRememberedCredentials,
-  getRememberedCredentials,
-  saveRememberedCredentials,
-} from "../utils/rememberMe.js";
+import { scrubLegacyRememberedSecrets } from "../utils/rememberMe.js";
 import Icon from "../components/Icon.jsx";
 
 const REMEMBER_ACCOUNTS_KEY = "logisync_remembered_accounts";
@@ -381,6 +377,11 @@ export default function Login({ portalRole: propPortalRole } = {}) {
     }
   }, [searchParams]);
 
+  // Scrub any legacy stored password ciphertexts from localStorage on login page mount
+  useEffect(() => {
+    scrubLegacyRememberedSecrets();
+  }, []);
+
   // Load saved Remember Me preference & Terms acceptance whenever active portal (selectedRole) changes
   useEffect(() => {
     try {
@@ -634,11 +635,7 @@ export default function Login({ portalRole: propPortalRole } = {}) {
                     required
                     value={password}
                     onChange={(e) => {
-                      const p = e.target.value;
-                      setPassword(p);
-                      if (rememberMe && email.trim()) {
-                        saveRememberedCredentials(email.trim(), p);
-                      }
+                      setPassword(e.target.value);
                     }}
                     placeholder="Enter your password"
                     className="min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400 sm:text-[15px]"

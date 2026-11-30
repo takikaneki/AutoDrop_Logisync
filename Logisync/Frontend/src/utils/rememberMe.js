@@ -1,163 +1,101 @@
 /**
- * LogiSync Secure Remember-Me Credential Store
+ * LogiSync Remember-Me Store (Email / Identifier Only)
  *
- * Implements persistent credential remembering for Login portals (Seller, Rider, Coordinator).
- * Security highlights:
- * - Passwords are NEVER stored in plaintext in localStorage or sessionStorage.
- * - Uses Web Cryptography API (AES-GCM 256-bit with random 96-bit initialization vectors)
- *   to encrypt the stored credentials on the user's device.
- * - Credentials are strictly scoped per portal/role (`logisync_remember_${role}`).
- * - Provides graceful fallback if WebCrypto is unavailable in restricted web contexts.
+ * Security policy (SEC-10):
+ * - Passwords are NEVER stored in localStorage or sessionStorage in plaintext,
+ *   obfuscated, or client-side encrypted form.
+ * - Only the user's non-sensitive login identifier (email/username) and
+ *   Remember-Me preference are persisted. Password autofill is delegated
+ *   exclusively to the browser/OS password manager via standard autocomplete
+ *   attributes (`autoComplete="username"` / `autoComplete="current-password"`).
+ * - Automatically scrubs any legacy password/cipher properties from existing
+ *   localStorage entries on read or mount.
  */
 
 const STORAGE_PREFIX = "logisync_remember_";
-
-function getCryptoSubtle() {
-  if (typeof window !== "undefined" && window.crypto && window.crypto.subtle) {
-    return window.crypto.subtle;
-  }
-  if (typeof globalThis !== "undefined" && globalThis.crypto && globalThis.crypto.subtle) {
-    return globalThis.crypto.subtle;
-  }
-  return null;
-}
-
-function getRandomValues(array) {
-  if (typeof window !== "undefined" && window.crypto && window.crypto.getRandomValues) {
-    return window.crypto.getRandomValues(array);
-  }
-  if (typeof globalThis !== "undefined" && globalThis.crypto && globalThis.crypto.getRandomValues) {
-    return globalThis.crypto.getRandomValues(array);
-  }
-  for (let i = 0; i < array.length; i++) {
-    array[i] = Math.floor(Math.random() * 256);
-  }
-  return array;
-}
-
-function toHex(uint8Array) {
-  return Array.from(uint8Array)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-function fromHex(hexString) {
-  if (!hexString || hexString.length % 2 !== 0) return new Uint8Array(0);
-  const matches = hexString.match(/.{1,2}/g);
-  if (!matches) return new Uint8Array(0);
-  return new Uint8Array(matches.map((byte) => parseInt(byte, 16)));
-}
-
-async function getDerivedKey(subtle, role) {
-  const enc = new TextEncoder();
-  const origin =
-    typeof window !== "undefined" && window.location && window.location.origin
-      ? window.location.origin
-      : "logisync.app";
-  const rawSecret = `logisync_vault_v2_${origin}_${role}`;
-  const keyMaterial = enc.encode(rawSecret);
-  const hash = await subtle.digest("SHA-256", keyMaterial);
-  return subtle.importKey("raw", hash, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
-}
-
-/**
- * Encrypt a password string into an encrypted hex payload with random IV
- */
-async function encryptSecret(plainText, role) {
-  const subtle = getCryptoSubtle();
-  if (subtle) {
-    try {
-      const key = await getDerivedKey(subtle, role);
-      const iv = getRandomValues(new Uint8Array(12));
-      const enc = new TextEncoder();
-      const cipherBuffer = await subtle.encrypt(
-        { name: "AES-GCM", iv },
-        key,
-        enc.encode(plainText)
-      );
-      return {
-        mode: "aes-gcm",
-        iv: toHex(iv),
-        payload: toHex(new Uint8Array(cipherBuffer))
-      };
-    } catch {
-      /* fallback below */
-    }
-  }
-
-  // Fallback obfuscated encoding for environments without SubtleCrypto
-  const salt = getRandomValues(new Uint8Array(8));
-  const enc = new TextEncoder();
-  const bytes = enc.encode(plainText);
-  const xored = new Uint8Array(bytes.length);
-  for (let i = 0; i < bytes.length; i++) {
-    xored[i] = bytes[i] ^ salt[i % salt.length] ^ 0x5c;
-  }
-  return {
-    mode: "obf",
-    salt: toHex(salt),
-    payload: toHex(xored)
-  };
-}
-
-/**
- * Decrypt an encrypted secret bundle back to plaintext
- */
-async function decryptSecret(cipherRecord, role) {
-  if (!cipherRecord || !cipherRecord.payload) return "";
-  const subtle = getCryptoSubtle();
-
-  if (cipherRecord.mode === "aes-gcm" && subtle && cipherRecord.iv) {
-    try {
-      const key = await getDerivedKey(subtle, role);
-      const iv = fromHex(cipherRecord.iv);
-      const payload = fromHex(cipherRecord.payload);
-      const decryptedBuffer = await subtle.decrypt(
-        { name: "AES-GCM", iv },
-        key,
-        payload
-      );
-      return new TextDecoder().decode(decryptedBuffer);
-    } catch {
-      return "";
-    }
-  }
-
-  if (cipherRecord.mode === "obf" && cipherRecord.salt) {
-    try {
-      const salt = fromHex(cipherRecord.salt);
-      const payload = fromHex(cipherRecord.payload);
-      const bytes = new Uint8Array(payload.length);
-      for (let i = 0; i < payload.length; i++) {
-        bytes[i] = payload[i] ^ salt[i % salt.length] ^ 0x5c;
-      }
-      return new TextDecoder().decode(bytes);
-    } catch {
-      return "";
-    }
-  }
-
-  return "";
-}
-
 const UNIFIED_KEY = "logisync_remember_user";
+const ACCOUNTS_MAP_KEY = "logisync_remembered_accounts";
+const KNOWN_ROLES = ["coordinator", "seller", "rider"];
+
+function stripSensitiveFields(obj) {
+  if (!obj || typeof obj !== "object") return { cleaned: obj, hadSecret: false };
+  const hasSecret =
+    Object.prototype.hasOwnProperty.call(obj, "cipher") ||
+    Object.prototype.hasOwnProperty.call(obj, "password") ||
+    Object.prototype.hasOwnProperty.call(obj, "encryptedPassword");
+  if (!hasSecret) return { cleaned: obj, hadSecret: false };
+
+  const cleaned = { ...obj };
+  delete cleaned.cipher;
+  delete cleaned.password;
+  delete cleaned.encryptedPassword;
+  return { cleaned, hadSecret: true };
+}
 
 /**
- * Save remembered credentials for the unified login.
- * Passwords are encrypted before being written to localStorage.
+ * Scrub any legacy stored password/cipher fields from all Remember-Me keys.
  */
-export async function saveRememberedCredentials(arg1, arg2, arg3) {
+export function scrubLegacyRememberedSecrets() {
+  if (typeof localStorage === "undefined") return;
+
+  const singleKeys = [
+    UNIFIED_KEY,
+    ...KNOWN_ROLES.map((role) => `${STORAGE_PREFIX}${role}`),
+  ];
+
+  for (const key of singleKeys) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const { cleaned, hadSecret } = stripSensitiveFields(parsed);
+      if (hadSecret) {
+        if (cleaned?.remember && cleaned?.email) {
+          localStorage.setItem(key, JSON.stringify(cleaned));
+        } else {
+          localStorage.removeItem(key);
+        }
+      }
+    } catch {
+      /* ignore malformed entries */
+    }
+  }
+
+  try {
+    const rawMap = localStorage.getItem(ACCOUNTS_MAP_KEY);
+    if (rawMap) {
+      const parsedMap = JSON.parse(rawMap);
+      if (parsedMap && typeof parsedMap === "object") {
+        let modified = false;
+        for (const k of Object.keys(parsedMap)) {
+          const { cleaned, hadSecret } = stripSensitiveFields(parsedMap[k]);
+          if (hadSecret) {
+            parsedMap[k] = cleaned;
+            modified = true;
+          }
+        }
+        if (modified) {
+          localStorage.setItem(ACCOUNTS_MAP_KEY, JSON.stringify(parsedMap));
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Save remembered login identifier (email/username ONLY — never password).
+ */
+export async function saveRememberedCredentials(arg1, arg2, _arg3) {
   let role = "unified";
   let email = "";
-  let password = "";
 
   if (arguments.length >= 3) {
     role = arg1 || "unified";
     email = arg2;
-    password = arg3;
   } else {
     email = arg1;
-    password = arg2;
   }
 
   const cleanEmail = String(email || "").trim();
@@ -167,12 +105,10 @@ export async function saveRememberedCredentials(arg1, arg2, arg3) {
   }
 
   try {
-    const cipher = password ? await encryptSecret(password, "unified") : null;
     const record = {
       remember: true,
       email: cleanEmail,
-      cipher,
-      savedAt: Date.now()
+      savedAt: Date.now(),
     };
     localStorage.setItem(UNIFIED_KEY, JSON.stringify(record));
     if (role && role !== "unified") {
@@ -184,8 +120,8 @@ export async function saveRememberedCredentials(arg1, arg2, arg3) {
 }
 
 /**
- * Retrieve remembered credentials for the unified login.
- * Decrypts password on the fly into state; returns null if not remembered.
+ * Retrieve remembered login identifier (email only; password is always "").
+ * Automatically scrubs any legacy cipher/password property if encountered.
  */
 export async function getRememberedCredentials(preferredRole) {
   const keysToTry = [];
@@ -193,9 +129,9 @@ export async function getRememberedCredentials(preferredRole) {
     keysToTry.push(`${STORAGE_PREFIX}${preferredRole}`);
   }
   keysToTry.push(UNIFIED_KEY);
-  keysToTry.push(`${STORAGE_PREFIX}coordinator`);
-  keysToTry.push(`${STORAGE_PREFIX}seller`);
-  keysToTry.push(`${STORAGE_PREFIX}rider`);
+  for (const r of KNOWN_ROLES) {
+    keysToTry.push(`${STORAGE_PREFIX}${r}`);
+  }
 
   for (const key of keysToTry) {
     try {
@@ -204,19 +140,15 @@ export async function getRememberedCredentials(preferredRole) {
       const parsed = JSON.parse(raw);
       if (!parsed || !parsed.remember || !parsed.email) continue;
 
-      let decryptedPassword = "";
-      if (parsed.cipher) {
-        const cipherRole = key.replace(STORAGE_PREFIX, "") || "unified";
-        decryptedPassword = await decryptSecret(parsed.cipher, "unified");
-        if (!decryptedPassword && cipherRole !== "unified") {
-          decryptedPassword = await decryptSecret(parsed.cipher, cipherRole);
-        }
+      const { cleaned, hadSecret } = stripSensitiveFields(parsed);
+      if (hadSecret) {
+        localStorage.setItem(key, JSON.stringify(cleaned));
       }
 
       return {
         remember: true,
-        email: parsed.email,
-        password: decryptedPassword
+        email: String(cleaned.email).trim(),
+        password: "",
       };
     } catch {
       continue;
@@ -226,14 +158,14 @@ export async function getRememberedCredentials(preferredRole) {
 }
 
 /**
- * Remove remembered credentials.
+ * Remove remembered login identifiers.
  */
 export function clearRememberedCredentials(role) {
   try {
     localStorage.removeItem(UNIFIED_KEY);
-    localStorage.removeItem(`${STORAGE_PREFIX}coordinator`);
-    localStorage.removeItem(`${STORAGE_PREFIX}seller`);
-    localStorage.removeItem(`${STORAGE_PREFIX}rider`);
+    for (const r of KNOWN_ROLES) {
+      localStorage.removeItem(`${STORAGE_PREFIX}${r}`);
+    }
     if (role) {
       localStorage.removeItem(`${STORAGE_PREFIX}${role}`);
     }
@@ -241,4 +173,3 @@ export function clearRememberedCredentials(role) {
     /* ignore */
   }
 }
-

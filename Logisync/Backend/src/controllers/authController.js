@@ -75,8 +75,89 @@ function createToken(user) {
   );
 }
 
+function hashResetToken(rawToken) {
+  return crypto
+    .createHash("sha256")
+    .update(String(rawToken || ""))
+    .digest("hex");
+}
+
+async function checkSlidingRateLimit({ scopeKey, action, windowSeconds, maxRequests }) {
+  await ensureOtpSchema();
+  const [rows] = await pool.query(
+    `SELECT created_at
+     FROM otp_rate_limits
+     WHERE scope_key = ?
+       AND action = ?
+       AND created_at > CURRENT_TIMESTAMP - (? * INTERVAL '1 second')
+     ORDER BY created_at ASC`,
+    [scopeKey, action, windowSeconds]
+  );
+
+  if (rows.length >= maxRequests) {
+    const oldestTime = new Date(rows[0].created_at).getTime();
+    const remainingSeconds = Math.max(
+      1,
+      Math.ceil((oldestTime + windowSeconds * 1000 - Date.now()) / 1000)
+    );
+    return { allowed: false, remainingSeconds };
+  }
+  return { allowed: true, remainingSeconds: 0 };
+}
+
+async function recordSlidingRateLimitHit({ scopeKey, action }) {
+  try {
+    await ensureOtpSchema();
+    await ensureAccountLifecycleSchema();
+    await pool.query(
+      `DELETE FROM otp_rate_limits
+       WHERE scope_key = ?
+         AND action = ?
+         AND created_at < CURRENT_TIMESTAMP - INTERVAL '24 hours'`,
+      [scopeKey, action]
+    );
+    await pool.query(
+      `INSERT INTO otp_rate_limits (scope_key, action)
+       VALUES (?, ?)`,
+      [scopeKey, action]
+    );
+  } catch (err) {
+    console.error("[RateLimit] Failed to record attempt:", err?.code || err?.message);
+  }
+}
+
+async function checkAndRecordSlidingRateLimit({ scopeKey, action, windowSeconds, maxRequests }) {
+  const status = await checkSlidingRateLimit({ scopeKey, action, windowSeconds, maxRequests });
+  if (!status.allowed) return status;
+  await recordSlidingRateLimitHit({ scopeKey, action });
+  return { allowed: true, remainingSeconds: 0 };
+}
+
 async function register(req, res) {
   try {
+    // Public self-registration is disabled by default; accounts are provisioned by Hub Coordinators.
+    if (String(process.env.ALLOW_PUBLIC_REGISTRATION || "").toLowerCase() !== "true") {
+      return res.status(403).json({
+        success: false,
+        message: "Public self-registration is disabled. Please contact your Hub Coordinator to create an account.",
+      });
+    }
+
+    const ip = getClientIp(req);
+    const regLimit = await checkAndRecordSlidingRateLimit({
+      scopeKey: `ip:${ip}`,
+      action: "REGISTER_IP",
+      windowSeconds: 3600,
+      maxRequests: 5,
+    });
+    if (!regLimit.allowed) {
+      res.set("Retry-After", String(regLimit.remainingSeconds));
+      return res.status(429).json({
+        success: false,
+        message: "Too many registration attempts. Please try again later.",
+      });
+    }
+
     await ensurePolicySchema();
     const { name, email, password, termsAccepted, policyVersion } = req.body;
 
@@ -94,10 +175,10 @@ async function register(req, res) {
       });
     }
 
-    if (password.length < 6) {
+    if (password.length < 8) {
       return res.status(400).json({
         success: false,
-        message: "Password must be at least 6 characters.",
+        message: "Password must be at least 8 characters.",
       });
     }
 
@@ -203,18 +284,76 @@ async function login(req, res) {
       });
     }
 
-    const [rows] = await pool.query(
+    // Serverless-safe sliding-window rate limit counting FAILED logins only
+    // (generous per-IP limit for shared Wi-Fi + stricter per-identifier limit)
+    const clientIp = getClientIp(req);
+    const normalizedIdent = identifier.toLowerCase().slice(0, 150);
+    const ipRate = await checkSlidingRateLimit({
+      scopeKey: `ip:${clientIp}`,
+      action: "LOGIN_FAIL_IP",
+      windowSeconds: 900,
+      maxRequests: 30,
+    });
+    if (!ipRate.allowed) {
+      res.set("Retry-After", String(ipRate.remainingSeconds));
+      return res.status(429).json({
+        success: false,
+        message: "Too many failed sign-in attempts from this network. Please wait a few minutes and try again.",
+      });
+    }
+
+    const identRate = await checkSlidingRateLimit({
+      scopeKey: `ident:${normalizedIdent}`,
+      action: "LOGIN_FAIL_IDENT",
+      windowSeconds: 900,
+      maxRequests: 8,
+    });
+    if (!identRate.allowed) {
+      res.set("Retry-After", String(identRate.remainingSeconds));
+      return res.status(429).json({
+        success: false,
+        message: "Too many failed sign-in attempts for this account. Please wait a few minutes and try again.",
+      });
+    }
+
+    const recordFailedLogin = async () => {
+      await recordSlidingRateLimitHit({ scopeKey: `ip:${clientIp}`, action: "LOGIN_FAIL_IP" });
+      await recordSlidingRateLimitHit({ scopeKey: `ident:${normalizedIdent}`, action: "LOGIN_FAIL_IDENT" });
+    };
+
+    // Match exact email first; only fall back to name lookup if unambiguous (unique active match)
+    let [rows] = await pool.query(
       `SELECT user_id, name, email, phone, avatar, password_hash, role, verification_status,
               first_login, is_deleted, deactivated_at, recovery_expires_at, session_version
        FROM users
        WHERE is_deleted = FALSE
-         AND (LOWER(BTRIM(email)) = LOWER(BTRIM(?))
-          OR LOWER(BTRIM(name)) = LOWER(BTRIM(?)))
+         AND LOWER(BTRIM(email)) = LOWER(BTRIM(?))
        LIMIT 1`,
-      [identifier, identifier]
+      [identifier]
     );
 
     if (!rows.length) {
+      const [nameRows] = await pool.query(
+        `SELECT user_id, name, email, phone, avatar, password_hash, role, verification_status,
+                first_login, is_deleted, deactivated_at, recovery_expires_at, session_version
+         FROM users
+         WHERE is_deleted = FALSE
+           AND LOWER(BTRIM(name)) = LOWER(BTRIM(?))
+         LIMIT 2`,
+        [identifier]
+      );
+
+      if (nameRows.length > 1) {
+        return res.status(400).json({
+          success: false,
+          message: "Multiple accounts share this display name. Please sign in using your registered email address.",
+        });
+      }
+      rows = nameRows;
+    }
+
+    if (!rows.length) {
+      await recordFailedLogin();
       return res
         .status(401)
         .json({ success: false, message: "Invalid email or password." });
@@ -222,6 +361,7 @@ async function login(req, res) {
 
     const user = rows[0];
     if (Boolean(user.is_deleted)) {
+      await recordFailedLogin();
       return res
         .status(401)
         .json({ success: false, message: "Invalid email or password." });
@@ -230,6 +370,7 @@ async function login(req, res) {
     const valid = await bcrypt.compare(password, user.password_hash);
 
     if (!valid) {
+      await recordFailedLogin();
       return res
         .status(401)
         .json({ success: false, message: "Invalid email or password." });
@@ -427,9 +568,8 @@ async function verifyPassword(req, res) {
     }
 
     const userId = Number(req.user?.user_id);
-    const userEmail = req.user?.email ? String(req.user.email).trim().toLowerCase() : null;
 
-    if ((!Number.isInteger(userId) || userId <= 0) && !userEmail) {
+    if (!Number.isInteger(userId) || userId <= 0) {
       return res.status(401).json({
         success: false,
         message: "Authentication required.",
@@ -439,9 +579,9 @@ async function verifyPassword(req, res) {
     const [rows] = await pool.query(
       `SELECT user_id, password_hash, email
        FROM users
-       WHERE user_id = ? OR (email IS NOT NULL AND LOWER(email) = ?)
+       WHERE user_id = ?
        LIMIT 1`,
-      [Number.isInteger(userId) && userId > 0 ? userId : -1, userEmail || ""]
+      [userId]
     );
 
     if (!rows.length) {
@@ -498,21 +638,22 @@ async function changePassword(req, res) {
     }
 
     const userId = Number(req.user?.user_id);
-    const userEmail = req.user?.email ? String(req.user.email).trim().toLowerCase() : null;
 
-    if ((!Number.isInteger(userId) || userId <= 0) && !userEmail) {
+    if (!Number.isInteger(userId) || userId <= 0) {
       return res.status(401).json({
         success: false,
         message: "Authentication required.",
       });
     }
 
+    await ensureAccountLifecycleSchema();
+
     const [rows] = await pool.query(
-      `SELECT user_id, name, email, role, password_hash
+      `SELECT user_id, name, email, role, password_hash, session_version, policy_version, terms_accepted
        FROM users
-       WHERE user_id = ? OR (email IS NOT NULL AND LOWER(email) = ?)
+       WHERE user_id = ?
        LIMIT 1`,
-      [Number.isInteger(userId) && userId > 0 ? userId : -1, userEmail || ""]
+      [userId]
     );
 
     if (!rows.length) {
@@ -543,11 +684,18 @@ async function changePassword(req, res) {
 
     const newPasswordHash = await bcrypt.hash(newPassword, 10);
 
-    await pool.query(
+    const [updatedRows] = await pool.query(
       `UPDATE users
-       SET password_hash = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE user_id = ?`,
+       SET password_hash = ?,
+           session_version = COALESCE(session_version, 1) + 1,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE user_id = ?
+       RETURNING session_version`,
       [newPasswordHash, user.user_id]
+    );
+
+    const nextSessionVersion = Number(
+      updatedRows?.[0]?.session_version ?? Number(user.session_version || 1) + 1
     );
 
     try {
@@ -560,16 +708,28 @@ async function changePassword(req, res) {
           user.name,
           user.role,
           user.email,
-          "User updated their account password.",
+          "User updated their account password and invalidated prior sessions.",
         ]
       );
     } catch {
       /* non-fatal if audit_logs insert fails */
     }
 
+    // Issue a fresh token for the current session while all prior/other-device JWTs are revoked
+    const refreshedToken = createToken({
+      user_id: user.user_id,
+      name: user.name,
+      email: user.email,
+      role: String(user.role || "").toLowerCase(),
+      session_version: nextSessionVersion,
+      policy_version: user.policy_version || CURRENT_POLICY_VERSION,
+      terms_accepted: Boolean(user.terms_accepted ?? true),
+    });
+
     return res.json({
       success: true,
       message: "Password updated successfully.",
+      token: refreshedToken,
     });
   } catch (error) {
     console.error("changePassword error:", error);
@@ -583,6 +743,21 @@ async function changePassword(req, res) {
 async function logout(req, res) {
   try {
     if (req.user) {
+      const revokeAllDevices = Boolean(req.body?.allDevices);
+      if (revokeAllDevices) {
+        try {
+          await ensureAccountLifecycleSchema();
+          await pool.query(
+            `UPDATE users
+             SET session_version = COALESCE(session_version, 1) + 1,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE user_id = ?`,
+            [req.user.user_id]
+          );
+        } catch {
+          /* non-fatal */
+        }
+      }
       try {
         await pool.query(
           `INSERT INTO audit_logs
@@ -593,7 +768,9 @@ async function logout(req, res) {
             req.user.name,
             req.user.role,
             req.user.email,
-            "User logged out of their session."
+            revokeAllDevices
+              ? "User logged out and invalidated all active sessions."
+              : "User logged out of their session."
           ]
         );
       } catch {
@@ -631,6 +808,37 @@ async function forgotPassword(req, res) {
       });
     }
 
+    const clientIp = getClientIp(req);
+    const ipLimit = await checkAndRecordSlidingRateLimit({
+      scopeKey: `ip:${clientIp}`,
+      action: "FORGOT_PW_IP",
+      windowSeconds: 900,
+      maxRequests: 5,
+    });
+    if (!ipLimit.allowed) {
+      res.set("Retry-After", String(ipLimit.remainingSeconds));
+      return res.status(429).json({
+        success: false,
+        message: "Too many password reset requests. Please wait a few minutes and try again."
+      });
+    }
+
+    const emailLimit = await checkAndRecordSlidingRateLimit({
+      scopeKey: `email:${cleanEmail.slice(0, 150)}`,
+      action: "FORGOT_PW_EMAIL",
+      windowSeconds: 900,
+      maxRequests: 5,
+    });
+    if (!emailLimit.allowed) {
+      res.set("Retry-After", String(emailLimit.remainingSeconds));
+      return res.status(429).json({
+        success: false,
+        message: "Too many password reset requests for this email. Please wait a few minutes and try again."
+      });
+    }
+
+    await ensureAccountLifecycleSchema();
+
     // Generic response message to prevent account enumeration
     const genericResponse = {
       success: true,
@@ -638,7 +846,7 @@ async function forgotPassword(req, res) {
     };
 
     const [rows] = await pool.query(
-      "SELECT user_id, name, email, role, verification_status FROM users WHERE LOWER(BTRIM(email)) = LOWER(BTRIM(?))",
+      "SELECT user_id, name, email, role, verification_status, is_deleted, deactivated_at FROM users WHERE LOWER(BTRIM(email)) = LOWER(BTRIM(?))",
       [cleanEmail]
     );
 
@@ -649,10 +857,12 @@ async function forgotPassword(req, res) {
 
     const user = rows[0];
 
-    // If account is suspended, do not generate active token
+    // If account is deleted, deactivated, or suspended, do not generate active token
     if (
-      (user.role === "seller" || user.role === "rider") &&
-      String(user.verification_status || "").toUpperCase() === "REJECTED"
+      Boolean(user.is_deleted) ||
+      user.deactivated_at != null ||
+      ((user.role === "seller" || user.role === "rider") &&
+        String(user.verification_status || "").toUpperCase() === "REJECTED")
     ) {
       return res.json(genericResponse);
     }
@@ -663,18 +873,19 @@ async function forgotPassword(req, res) {
       [user.user_id]
     );
 
-    // Generate cryptographically secure token
-    const token = crypto.randomBytes(32).toString("hex");
+    // Generate cryptographically secure token; store only its SHA-256 hash in the database
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const tokenHash = hashResetToken(rawToken);
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour expiration
 
     await pool.query(
       `INSERT INTO password_resets (user_id, token, expires_at)
        VALUES (?, ?, ?)`,
-      [user.user_id, token, expiresAt]
+      [user.user_id, tokenHash, expiresAt]
     );
 
     const appUrl = (process.env.APP_URL || process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
-    const resetLink = `${appUrl}/login?resetToken=${token}`;
+    const resetLink = `${appUrl}/login?resetToken=${rawToken}`;
 
     await sendPasswordResetEmail({
       to: user.email,
@@ -711,6 +922,22 @@ async function forgotPassword(req, res) {
 
 async function verifyResetToken(req, res) {
   try {
+    const clientIp = getClientIp(req);
+    const ipLimit = await checkAndRecordSlidingRateLimit({
+      scopeKey: `ip:${clientIp}`,
+      action: "RESET_VERIFY_IP",
+      windowSeconds: 900,
+      maxRequests: 15,
+    });
+    if (!ipLimit.allowed) {
+      res.set("Retry-After", String(ipLimit.remainingSeconds));
+      return res.status(429).json({
+        success: false,
+        valid: false,
+        message: "Too many verification attempts. Please wait a few minutes and try again."
+      });
+    }
+
     const token = String(req.query.token || req.body?.token || "").trim();
     if (!token) {
       return res.status(400).json({
@@ -719,12 +946,16 @@ async function verifyResetToken(req, res) {
       });
     }
 
+    await ensureAccountLifecycleSchema();
+
+    const tokenHash = hashResetToken(token);
     const [rows] = await pool.query(
-      `SELECT r.reset_id, r.user_id, r.expires_at, r.used, u.email, u.name, u.role
+      `SELECT r.reset_id, r.user_id, r.expires_at, r.used,
+              u.email, u.name, u.role, u.verification_status, u.is_deleted, u.deactivated_at
        FROM password_resets r
        JOIN users u ON r.user_id = u.user_id
-       WHERE r.token = ?`,
-      [token]
+       WHERE r.token = ? OR r.token = ?`,
+      [tokenHash, token]
     );
 
     if (!rows.length) {
@@ -737,7 +968,13 @@ async function verifyResetToken(req, res) {
 
     const record = rows[0];
     const isExpired = new Date(record.expires_at).getTime() < Date.now();
-    if (record.used || isExpired) {
+    const isInactiveAccount =
+      Boolean(record.is_deleted) ||
+      record.deactivated_at != null ||
+      ((record.role === "seller" || record.role === "rider") &&
+        String(record.verification_status || "").toUpperCase() === "REJECTED");
+
+    if (record.used || isExpired || isInactiveAccount) {
       return res.status(400).json({
         success: false,
         valid: false,
@@ -767,6 +1004,21 @@ async function verifyResetToken(req, res) {
 
 async function resetPassword(req, res) {
   try {
+    const clientIp = getClientIp(req);
+    const ipLimit = await checkAndRecordSlidingRateLimit({
+      scopeKey: `ip:${clientIp}`,
+      action: "RESET_PW_IP",
+      windowSeconds: 900,
+      maxRequests: 10,
+    });
+    if (!ipLimit.allowed) {
+      res.set("Retry-After", String(ipLimit.remainingSeconds));
+      return res.status(429).json({
+        success: false,
+        message: "Too many password reset attempts. Please wait a few minutes and try again."
+      });
+    }
+
     const { token, newPassword, confirmPassword } = req.body || {};
     const cleanToken = String(token || "").trim();
 
@@ -798,12 +1050,16 @@ async function resetPassword(req, res) {
       });
     }
 
+    await ensureAccountLifecycleSchema();
+
+    const tokenHash = hashResetToken(cleanToken);
     const [rows] = await pool.query(
-      `SELECT r.reset_id, r.user_id, r.expires_at, r.used, u.password_hash, u.email, u.name, u.role
+      `SELECT r.reset_id, r.user_id, r.expires_at, r.used,
+              u.password_hash, u.email, u.name, u.role, u.verification_status, u.is_deleted, u.deactivated_at
        FROM password_resets r
        JOIN users u ON r.user_id = u.user_id
-       WHERE r.token = ?`,
-      [cleanToken]
+       WHERE r.token = ? OR r.token = ?`,
+      [tokenHash, cleanToken]
     );
 
     if (!rows.length) {
@@ -816,7 +1072,13 @@ async function resetPassword(req, res) {
 
     const record = rows[0];
     const isExpired = new Date(record.expires_at).getTime() < Date.now();
-    if (record.used || isExpired) {
+    const isInactiveAccount =
+      Boolean(record.is_deleted) ||
+      record.deactivated_at != null ||
+      ((record.role === "seller" || record.role === "rider") &&
+        String(record.verification_status || "").toUpperCase() === "REJECTED");
+
+    if (record.used || isExpired || isInactiveAccount) {
       return res.status(400).json({
         success: false,
         valid: false,
@@ -836,10 +1098,12 @@ async function resetPassword(req, res) {
     // Securely hash new password using bcrypt
     const newHash = await bcrypt.hash(newPassword, 10);
 
-    // Update password in database
+    // Update password and bump session_version to immediately invalidate all active sessions
     await pool.query(
       `UPDATE users
-       SET password_hash = ?, updated_at = CURRENT_TIMESTAMP
+       SET password_hash = ?,
+           session_version = COALESCE(session_version, 1) + 1,
+           updated_at = CURRENT_TIMESTAMP
        WHERE user_id = ?`,
       [newHash, record.user_id]
     );
@@ -862,7 +1126,7 @@ async function resetPassword(req, res) {
           record.name,
           record.role,
           record.email,
-          "User completed password reset via recovery link."
+          "User completed password reset via recovery link and invalidated prior sessions."
         ]
       );
     } catch {
@@ -1052,6 +1316,7 @@ async function requestOtp(req, res) {
   try {
     await ensurePolicySchema();
     await ensureOtpSchema();
+    await ensureAccountLifecycleSchema();
 
     // Fail safely if required server secrets are not configured
     try {
@@ -1445,6 +1710,7 @@ async function requestOtp(req, res) {
 async function verifyOtp(req, res) {
   try {
     await ensureOtpSchema();
+    await ensureAccountLifecycleSchema();
 
     try {
       getOtpHmacSecret();
@@ -1681,6 +1947,7 @@ async function verifyOtp(req, res) {
 async function resetPasswordWithOtp(req, res) {
   try {
     await ensureOtpSchema();
+    await ensureAccountLifecycleSchema();
 
     try {
       getJwtSecret();
@@ -1828,7 +2095,10 @@ async function resetPasswordWithOtp(req, res) {
 
       await client.query(
         `UPDATE users
-         SET password_hash = $1, first_login = FALSE, updated_at = CURRENT_TIMESTAMP
+         SET password_hash = $1,
+             first_login = FALSE,
+             session_version = COALESCE(session_version, 1) + 1,
+             updated_at = CURRENT_TIMESTAMP
          WHERE user_id = $2`,
         [newHash, user.user_id]
       );
@@ -1882,6 +2152,7 @@ async function firstLoginChangePassword(req, res) {
   try {
     await ensurePolicySchema();
     await ensureOtpSchema();
+    await ensureAccountLifecycleSchema();
 
     try {
       getOtpHmacSecret();
@@ -2135,18 +2406,19 @@ async function firstLoginChangePassword(req, res) {
         });
       }
 
-      // Update password, clear first_login, and record policy acceptance
+      // Update password, clear first_login, bump session_version, and record policy acceptance
       const { rows: updatedRows } = await client.query(
         `UPDATE users
          SET password_hash = $1,
              first_login = FALSE,
+             session_version = COALESCE(session_version, 1) + 1,
              terms_accepted = TRUE,
              privacy_accepted = TRUE,
              policy_version = $2,
              terms_accepted_at = CURRENT_TIMESTAMP,
              updated_at = CURRENT_TIMESTAMP
          WHERE user_id = $3
-         RETURNING terms_accepted_at`,
+         RETURNING terms_accepted_at, session_version`,
         [newHash, appliedVersion, user.user_id]
       );
 
@@ -2172,7 +2444,7 @@ async function firstLoginChangePassword(req, res) {
           : {};
 
       home = actualRole === "seller" ? "/seller" : actualRole === "rider" ? "/rider" : "/dashboard";
-      sessionVersion = Number(user.session_version || 1);
+      sessionVersion = Number(updatedRows?.[0]?.session_version ?? Number(user.session_version || 1) + 1);
 
       safeUser = {
         user_id: user.user_id,

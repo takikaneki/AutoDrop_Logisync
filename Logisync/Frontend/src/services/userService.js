@@ -236,6 +236,13 @@ export async function changePassword(currentPassword, newPassword, confirmPasswo
     );
 
     if (res.ok && data?.success !== false) {
+      if (data?.token && typeof localStorage !== "undefined") {
+        try {
+          localStorage.setItem("token", data.token);
+        } catch {
+          /* ignore storage errors */
+        }
+      }
       return data || { success: true, message: "Password updated successfully." };
     }
 

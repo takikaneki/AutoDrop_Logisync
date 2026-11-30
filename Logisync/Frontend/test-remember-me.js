@@ -1,9 +1,9 @@
 /**
- * Automated Test: Unified Login Remember-Me Flow
+ * Automated Test: Unified Login Remember-Me Flow (Email-Only Hardened Store — SEC-10)
  */
 
 async function run() {
-  console.log("=== RUNNING UNIFIED LOGIN REMEMBER-ME TEST ===");
+  console.log("=== RUNNING UNIFIED LOGIN REMEMBER-ME SECURITY TEST ===");
 
   const storageMap = new Map();
   globalThis.localStorage = {
@@ -41,7 +41,8 @@ async function run() {
   const {
     saveRememberedCredentials,
     getRememberedCredentials,
-    clearRememberedCredentials
+    clearRememberedCredentials,
+    scrubLegacyRememberedSecrets
   } = rememberMeMod;
 
   let passed = 0;
@@ -58,7 +59,7 @@ async function run() {
   }
 
   // --- Step 1: User logs in on unified login with Remember Me checked ---
-  console.log("\n--- STEP 1: Unified login with Remember Me enabled ---");
+  console.log("\n--- STEP 1: Unified login with Remember Me enabled (email-only) ---");
   const testEmail = "coordinator@example.com";
   const testPassword = "AdminSecurePassword123!";
 
@@ -68,37 +69,37 @@ async function run() {
   const rawSaved = storageMap.get("logisync_remember_user");
   console.log("  Raw LocalStorage content:", rawSaved);
 
-  // Security test: Plain text password MUST NOT exist in storage
+  // Security test: ZERO password or cipher data stored in localStorage
   assert(!rawSaved.includes(testPassword), "Password is NEVER stored in plaintext in localStorage");
-  assert(rawSaved.includes("cipher"), "Encrypted cipher object is present");
+  assert(!rawSaved.includes("cipher") && !rawSaved.includes("password"), "No reversible cipher or password field is written to localStorage");
 
-  // --- Step 2: User logs out ---
-  console.log("\n--- STEP 2: User logs out ---");
-  // Simulating clearSession()
-  localStorage.removeItem("token");
-  localStorage.removeItem("user");
-  sessionStorage.clear();
-
-  assert(storageMap.has("logisync_remember_user"), "Remember-Me data remains intact after logout");
+  // --- Step 2: Legacy stored cipher is automatically scrubbed ---
+  console.log("\n--- STEP 2: Legacy stored password ciphertext scrubbing ---");
+  storageMap.set(
+    "logisync_remember_seller",
+    JSON.stringify({
+      remember: true,
+      email: "legacy-seller@example.com",
+      cipher: { mode: "aes-gcm", iv: "abcd", payload: "deadbeef" }
+    })
+  );
+  scrubLegacyRememberedSecrets();
+  const scrubbedSeller = storageMap.get("logisync_remember_seller");
+  assert(scrubbedSeller && !scrubbedSeller.includes("cipher") && scrubbedSeller.includes("legacy-seller@example.com"), "Legacy cipher scrubbed while preserving remembered email");
 
   // --- Step 3: User returns to Unified Login Page ---
   console.log("\n--- STEP 3: User returns to Unified Login Page ---");
   const restored = await getRememberedCredentials();
-  assert(restored !== null, "Credentials retrieved on return");
+  assert(restored !== null, "Remembered email retrieved on return");
   assert(restored.remember === true, "Remember Me checkbox state is true");
   assert(restored.email === testEmail, "Email address correctly populated");
-  assert(restored.password === testPassword, "Password correctly decrypted and populated");
+  assert(restored.password === "", "Password is never restored from localStorage");
 
   // --- Step 4: User unchecks Remember Me ---
   console.log("\n--- STEP 4: User unchecks Remember Me ---");
   clearRememberedCredentials();
   const afterUncheck = await getRememberedCredentials();
-  assert(afterUncheck === null, "Saved credentials removed when Remember Me is unchecked");
-
-  // --- Step 5: Returning to unified login without Remember Me ---
-  console.log("\n--- STEP 5: Returning to login without Remember Me ---");
-  const emptyCheck = await getRememberedCredentials();
-  assert(emptyCheck === null, "Email and password remain empty when Remember Me was not checked");
+  assert(afterUncheck === null, "Saved identifier removed when Remember Me is unchecked");
 
   console.log("\n==========================================");
   console.log(`RESULTS: ${passed} PASSED, ${failed} FAILED`);
