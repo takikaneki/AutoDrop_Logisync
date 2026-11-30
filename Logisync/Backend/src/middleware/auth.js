@@ -151,7 +151,11 @@ function requireRiderType(...allowedTypes) {
       }
       next();
     } catch (err) {
-      next();
+      console.error("requireRiderType database lookup error:", err?.code || err?.message);
+      return res.status(503).json({
+        success: false,
+        message: "Rider authorization check is temporarily unavailable. Please try again."
+      });
     }
   };
 }

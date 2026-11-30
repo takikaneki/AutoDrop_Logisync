@@ -60,8 +60,8 @@ router.get("/rider/mine", authenticateToken, authorizeRoles("rider"), listRiderP
 router.post("/rider/:parcelId/scan", authenticateToken, authorizeRoles("rider"), requireRiderType("LM"), riderScanParcel);
 router.post("/rider/:parcelId/delivered", authenticateToken, authorizeRoles("rider"), requireRiderType("LM"), riderDelivered);
 router.post("/rider/:parcelId/failed", authenticateToken, authorizeRoles("rider"), requireRiderType("LM"), riderFailed);
-router.post("/rider/:parcelId/reschedule", authenticateToken, authorizeRoles("rider"), riderReschedule);
-router.post("/rider/:parcelId/rth-request", authenticateToken, authorizeRoles("rider"), riderRequestRth);
+router.post("/rider/:parcelId/reschedule", authenticateToken, authorizeRoles("rider"), requireRiderType("LM"), riderReschedule);
+router.post("/rider/:parcelId/rth-request", authenticateToken, authorizeRoles("rider"), requireRiderType("LM"), riderRequestRth);
 
 // Unified QR Code Scan (accessible to all authenticated roles)
 router.post("/scan-unified", authenticateToken, scanUnified);

@@ -998,54 +998,50 @@ async function getParcelForRole(req, res) {
     }
 
     if (req.user.role === "rider") {
-      const isVerified =
-        parcel.status === "VERIFIED" || parcel.verification_status === "VERIFIED";
-      const todayStr = new Date().toISOString().slice(0, 10);
-
-      // When a rider scans/looks up a verified parcel, persist the rider assignment in PostgreSQL immediately
-      if (isVerified && req.query?.hydrate !== "1") {
-        const needsAssignment =
-          !parcel.rider_id ||
-          Number(parcel.rider_id) !== Number(req.user.user_id) ||
-          !parcel.delivery_status;
-        if (needsAssignment) {
-          try {
-            await pool.query(
-              `UPDATE parcels
-               SET rider_id = ?,
-                   delivery_status = CASE
-                     WHEN delivery_status IS NULL OR rider_id IS DISTINCT FROM ? THEN 'TO_DELIVER'
-                     ELSE delivery_status
-                   END,
-                   scheduled_for = COALESCE(NULLIF(BTRIM(scheduled_for), ''), ?),
-                   scanned_at = COALESCE(scanned_at, NOW()),
-                   updated_at = NOW()
-               WHERE parcel_id = ?`,
-              [req.user.user_id, req.user.user_id, todayStr, parcel.parcel_id]
-            );
-            parcel.rider_id = req.user.user_id;
-            parcel.delivery_status = parcel.delivery_status || "TO_DELIVER";
-            parcel.scheduled_for = parcel.scheduled_for || todayStr;
-            parcel.scanned_at = parcel.scanned_at || new Date().toISOString();
-          } catch {
-            try {
-              await pool.query(
-                `UPDATE parcels
-                 SET rider_id = ?,
-                     delivery_status = 'TO_DELIVER',
-                     scanned_at = COALESCE(scanned_at, NOW())
-                 WHERE parcel_id = ?`,
-                [req.user.user_id, parcel.parcel_id]
-              );
-              parcel.rider_id = req.user.user_id;
-              parcel.delivery_status = "TO_DELIVER";
-            } catch {
-              /* ignore if DB is read-only */
-            }
-          }
-        }
+      // Fail-closed Last Mile (LM) rider type verification
+      let riderType = "LM";
+      try {
+        const [rtRows] = await pool.query("SELECT rider_type FROM users WHERE user_id = ?", [req.user.user_id]);
+        riderType = String(rtRows[0]?.rider_type || "LM").toUpperCase();
+      } catch (rtErr) {
+        console.error("getParcelForRole rider_type check error:", rtErr?.code || rtErr?.message);
+        return res.status(503).json({
+          success: false,
+          message: "Rider authorization check is temporarily unavailable. Please try again."
+        });
       }
 
+      if (riderType !== "LM") {
+        return res.status(403).json({
+          success: false,
+          message: "First Mile (FM) riders handle seller pickups only. Delivery records are for Last Mile (LM) riders."
+        });
+      }
+
+      const isVerified =
+        parcel.status === "VERIFIED" ||
+        parcel.verification_status === "VERIFIED" ||
+        parcel.delivery_status === "TO_DELIVER" ||
+        parcel.delivery_status === "RESCHEDULED" ||
+        parcel.delivery_status === "DELIVERED" ||
+        parcel.delivery_status === "RETURN_TO_HUB" ||
+        parcel.delivery_status === "FAILED";
+
+      if (!isVerified) {
+        return res.status(409).json({
+          success: false,
+          message: "This parcel has not yet been verified by the coordinator and cannot be delivered."
+        });
+      }
+
+      if (parcel.rider_id && Number(parcel.rider_id) !== Number(req.user.user_id)) {
+        return res.status(403).json({
+          success: false,
+          message: "This parcel is assigned to another rider."
+        });
+      }
+
+      // Strictly read-only lookup: rider assignment happens only via POST /scan-unified or POST /rider/:parcelId/scan.
       const approvedDiscreet =
         Boolean(parcel.discrete_item) && parcel.discreet_status === "APPROVED";
       const fullAddress =
@@ -2499,70 +2495,172 @@ async function loadRiderParcel(req, res) {
 }
 
 async function riderScanParcel(req, res) {
+  let connection;
   try {
-    const parcel = await loadRiderParcel(req, res);
-    if (!parcel) return;
+    await ensureCustomerSchema();
+    const key = String(req.params.parcelId || "").trim();
+    if (!key) {
+      return res.status(400).json({ success: false, message: "Parcel ID is required." });
+    }
+
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    let rows = [];
+    try {
+      [rows] = await connection.query(
+        `SELECT parcel_id, transaction_number, seller_id, status, verification_status, rider_id,
+                delivery_status, scheduled_for, rescheduled, reschedule_count, next_day_attempt_count,
+                last_attempt_at, return_to_hub, rth_status, rth_reason, delivery_attempts, delivered_at
+         FROM parcels
+         WHERE UPPER(BTRIM(parcel_id)) = UPPER(BTRIM(?))
+            OR UPPER(BTRIM(COALESCE(transaction_number, ''))) = UPPER(BTRIM(?))
+         LIMIT 1
+         FOR UPDATE`,
+        [key, key]
+      );
+    } catch {
+      [rows] = await connection.query(
+        `SELECT parcel_id, transaction_number, seller_id, status, verification_status, rider_id, delivery_status, delivered_at
+         FROM parcels
+         WHERE UPPER(BTRIM(parcel_id)) = UPPER(BTRIM(?))
+            OR UPPER(BTRIM(COALESCE(transaction_number, ''))) = UPPER(BTRIM(?))
+         LIMIT 1
+         FOR UPDATE`,
+        [key, key]
+      );
+    }
+
+    if (!rows.length) {
+      await connection.rollback();
+      return res.status(404).json({ success: false, message: "Parcel not found." });
+    }
+
+    const parcel = rows[0];
+    const userId = Number(req.user.user_id);
 
     const isVerified =
-      parcel.status === "VERIFIED" || parcel.verification_status === "VERIFIED";
+      parcel.status === "VERIFIED" ||
+      parcel.verification_status === "VERIFIED" ||
+      parcel.delivery_status === "TO_DELIVER" ||
+      parcel.delivery_status === "RESCHEDULED" ||
+      parcel.delivery_status === "FAILED";
     if (!isVerified) {
-      return res.status(409).json({ success: false, message: "This parcel is not verified yet, so it cannot be delivered." });
+      await connection.rollback();
+      return res.status(409).json({
+        success: false,
+        message: "This parcel is not verified yet, so it cannot be delivered."
+      });
+    }
+
+    // Prevent cross-rider parcel hijacking
+    if (parcel.rider_id && Number(parcel.rider_id) !== userId) {
+      await connection.rollback();
+      return res.status(403).json({
+        success: false,
+        message: "This parcel is already assigned to another rider."
+      });
+    }
+
+    // Prevent reopening already delivered parcels
+    const isDelivered =
+      parcel.status === "DELIVERED" ||
+      parcel.delivery_status === "DELIVERED" ||
+      Boolean(parcel.delivered_at);
+    if (isDelivered) {
+      await connection.rollback();
+      return res.status(409).json({
+        success: false,
+        message: "This parcel has already been delivered and cannot be re-scanned for delivery."
+      });
+    }
+
+    // Prevent reopening Return-to-Hub parcels
+    const isRth =
+      parcel.status === "RETURN_TO_HUB" ||
+      parcel.status === "RTH_PENDING" ||
+      parcel.status === "RTH_CONFIRMED" ||
+      parcel.delivery_status === "RETURN_TO_HUB" ||
+      Boolean(parcel.return_to_hub) ||
+      parcel.rth_status === "PENDING" ||
+      parcel.rth_status === "PENDING_CONFIRMATION" ||
+      parcel.rth_status === "CONFIRMED";
+    if (isRth) {
+      await connection.rollback();
+      return res.status(409).json({
+        success: false,
+        message: "This parcel is marked for Return to Hub and cannot be re-opened for delivery."
+      });
     }
 
     const retry = parcel.delivery_status === "FAILED";
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const nextScheduledFor = String(req.body?.scheduledFor || parcel.scheduled_for || todayStr).slice(0, 20);
-    const nextRescheduled = req.body?.rescheduled !== undefined ? Boolean(req.body.rescheduled) : Boolean(parcel.rescheduled);
-    const nextRescheduleCount =
-      req.body?.rescheduleCount !== undefined ? Number(req.body.rescheduleCount || 0) : Number(parcel.reschedule_count || 0);
+    const todayStr = getManilaDateStr();
+    // Server-authoritative state only: never trust client-supplied scheduledFor, rescheduled, or rescheduleCount
+    const existingScheduledFor = parcel.scheduled_for ? String(parcel.scheduled_for).trim().slice(0, 20) : "";
+    const effectiveScheduledFor = existingScheduledFor || todayStr;
+    const isCurrentlyRescheduled =
+      Boolean(parcel.rescheduled) ||
+      parcel.status === "RESCHEDULED" ||
+      parcel.delivery_status === "RESCHEDULED";
+    const effectiveDeliveryStatus =
+      isCurrentlyRescheduled && parcel.delivery_status === "RESCHEDULED"
+        ? "RESCHEDULED"
+        : "TO_DELIVER";
 
     try {
-      await pool.query(
+      await connection.query(
         `UPDATE parcels
          SET rider_id = ?,
-             delivery_status = 'TO_DELIVER',
+             delivery_status = ?,
              scheduled_for = ?,
-             rescheduled = ?,
-             reschedule_count = ?,
-             return_to_hub = FALSE,
-             delivered_at = NULL,
              scanned_at = COALESCE(scanned_at, NOW()),
              updated_at = NOW()
          WHERE parcel_id = ?`,
-        [req.user.user_id, nextScheduledFor, nextRescheduled, nextRescheduleCount, parcel.parcel_id]
+        [userId, effectiveDeliveryStatus, effectiveScheduledFor, parcel.parcel_id]
       );
     } catch {
-      await pool.query(
+      await connection.query(
         `UPDATE parcels
          SET rider_id = ?,
-             delivery_status = 'TO_DELIVER',
-             delivery_note = NULL,
+             delivery_status = ?,
              scanned_at = COALESCE(scanned_at, NOW()),
-             delivered_at = NULL,
              updated_at = NOW()
          WHERE parcel_id = ?`,
-        [req.user.user_id, parcel.parcel_id]
+        [userId, effectiveDeliveryStatus, parcel.parcel_id]
       );
     }
+
+    await connection.commit();
 
     await logAudit(req.user, {
       category: "Delivery",
       action: retry ? "Retrying delivery" : "Scanned parcel for delivery",
       target: parcel.parcel_id,
       sellerId: parcel.seller_id,
-      riderId: req.user.user_id
+      riderId: userId
     });
 
     res.json({
       success: true,
       parcel_id: parcel.parcel_id,
       transaction_number: parcel.transaction_number,
-      delivery_status: "TO_DELIVER",
-      scheduled_for: nextScheduledFor
+      delivery_status: effectiveDeliveryStatus,
+      scheduled_for: effectiveScheduledFor,
+      rescheduled: isCurrentlyRescheduled,
+      reschedule_count: Number(parcel.reschedule_count || 0)
     });
   } catch (error) {
+    if (connection) {
+      try {
+        await connection.rollback();
+      } catch {
+        /* ignore rollback errors */
+      }
+    }
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to record the scan." });
+  } finally {
+    if (connection) connection.release();
   }
 }
 
@@ -3419,29 +3517,80 @@ async function scanUnified(req, res) {
 
     // ROLE: RIDER
     if (role === "rider") {
-      const isVerified = parcel.status === "VERIFIED" || parcel.verification_status === "VERIFIED" || parcel.delivery_status === "TO_DELIVER" || parcel.delivery_status === "RESCHEDULED";
+      // Fail-closed Last Mile (LM) rider type verification
+      let riderType = "LM";
+      try {
+        const [rtRows] = await pool.query("SELECT rider_type FROM users WHERE user_id = ?", [userId]);
+        riderType = String(rtRows[0]?.rider_type || "LM").toUpperCase();
+      } catch (rtErr) {
+        console.error("scanUnified rider_type check error:", rtErr?.code || rtErr?.message);
+        return res.status(503).json({
+          success: false,
+          message: "Rider authorization check is temporarily unavailable. Please try again."
+        });
+      }
+
+      if (riderType !== "LM") {
+        return res.status(403).json({
+          success: false,
+          role: "rider",
+          action: "FORBIDDEN_RIDER_TYPE",
+          message: "First Mile (FM) riders handle seller pickups only. Delivery scanning is for Last Mile (LM) riders."
+        });
+      }
+
+      const isVerified =
+        parcel.status === "VERIFIED" ||
+        parcel.verification_status === "VERIFIED" ||
+        parcel.delivery_status === "TO_DELIVER" ||
+        parcel.delivery_status === "RESCHEDULED" ||
+        parcel.delivery_status === "DELIVERED" ||
+        parcel.delivery_status === "RETURN_TO_HUB" ||
+        parcel.delivery_status === "FAILED";
       if (!isVerified) {
         return res.status(409).json({
           success: false,
           role: "rider",
           action: "NOT_VERIFIED",
           displayStatus,
-          message: "This parcel has not yet been verified by the coordinator and cannot be delivered.",
-          parcel
+          parcel_id: parcel.parcel_id,
+          transaction_number: parcel.transaction_number || "",
+          message: "This parcel has not yet been verified by the coordinator and cannot be delivered."
         });
       }
 
-      // Check assignment: is this assigned to another rider?
+      // Check assignment: is this assigned to another rider? (never leak parcel PII)
       if (parcel.rider_id && Number(parcel.rider_id) !== userId) {
         return res.status(403).json({
           success: false,
           role: "rider",
           action: "NOT_ASSIGNED_RIDER",
           displayStatus,
-          message: `This parcel is assigned to another rider (${parcel.rider_name || 'Rider #' + parcel.rider_id}).`,
-          parcel
+          parcel_id: parcel.parcel_id,
+          transaction_number: parcel.transaction_number || "",
+          message: "This parcel is assigned to another rider."
         });
       }
+
+      // Build rider-safe parcel object: mask approved discreet contents and strip seller_email
+      const buildRiderSafeParcel = (rawParcel) => {
+        const approvedDiscreet =
+          Boolean(rawParcel.discrete_item) && rawParcel.discreet_status === "APPROVED";
+        const sanitized = { ...rawParcel };
+        delete sanitized.seller_email;
+        delete sanitized.discreet_reason;
+        delete sanitized.discreet_review_remarks;
+        delete sanitized.declaration_flag_reason;
+        if (approvedDiscreet) {
+          sanitized.contents = "Discreet Parcel (Verified)";
+          sanitized.content_category = "Discreet";
+          sanitized.other_category_description = "";
+          sanitized.discrete_item = true;
+        } else {
+          sanitized.discrete_item = false;
+        }
+        return sanitized;
+      };
 
       // Check current state in prioritized order
       if (isRthConfirmed) {
@@ -3451,7 +3600,7 @@ async function scanUnified(req, res) {
           action: "RTH_CONFIRMED",
           displayStatus: "Return to Hub – Confirmed",
           message: "This parcel has already been confirmed as returned to the hub by the Coordinator.",
-          parcel
+          parcel: buildRiderSafeParcel(parcel)
         });
       }
 
@@ -3462,7 +3611,7 @@ async function scanUnified(req, res) {
           action: "ALREADY_DELIVERED",
           displayStatus: "Delivered",
           message: "This parcel has already been successfully delivered.",
-          parcel
+          parcel: buildRiderSafeParcel(parcel)
         });
       }
 
@@ -3473,18 +3622,39 @@ async function scanUnified(req, res) {
           action: "RETURN_TO_HUB",
           displayStatus: "Return to Hub",
           message: "This parcel is marked for Return to Hub and is awaiting Coordinator physical verification at the hub.",
-          parcel
+          parcel: buildRiderSafeParcel(parcel)
         });
       }
 
-      // If unassigned, assign to this rider on first delivery scan
+      // If unassigned, atomically assign to this LM rider on first delivery scan
       if (!parcel.rider_id) {
-        await pool.query(
-          `UPDATE parcels SET rider_id = ?, delivery_status = COALESCE(delivery_status, 'TO_DELIVER'), scanned_at = COALESCE(scanned_at, NOW()), updated_at = NOW() WHERE parcel_id = ?`,
-          [userId, parcel.parcel_id]
+        const todayStr = getManilaDateStr();
+        const [claimedRows] = await pool.query(
+          `UPDATE parcels
+           SET rider_id = ?,
+               delivery_status = COALESCE(delivery_status, 'TO_DELIVER'),
+               scheduled_for = COALESCE(NULLIF(BTRIM(scheduled_for), ''), ?),
+               scanned_at = COALESCE(scanned_at, NOW()),
+               updated_at = NOW()
+           WHERE parcel_id = ? AND rider_id IS NULL
+           RETURNING parcel_id, rider_id`,
+          [userId, todayStr, parcel.parcel_id]
         );
+        if (!claimedRows || !claimedRows.length) {
+          return res.status(403).json({
+            success: false,
+            role: "rider",
+            action: "NOT_ASSIGNED_RIDER",
+            displayStatus,
+            parcel_id: parcel.parcel_id,
+            transaction_number: parcel.transaction_number || "",
+            message: "This parcel has already been claimed by another rider."
+          });
+        }
         parcel.rider_id = userId;
         parcel.rider_name = req.user.name;
+        parcel.delivery_status = parcel.delivery_status || "TO_DELIVER";
+        parcel.scheduled_for = parcel.scheduled_for || todayStr;
         await recordParcelHistory(pool, {
           parcelId: parcel.parcel_id,
           transactionNumber: parcel.transaction_number,
@@ -3508,7 +3678,7 @@ async function scanUnified(req, res) {
         next_day_attempt_count: nextDayCount,
         remaining_next_day_attempts: remainingNextDay,
         max_next_day_attempts: 2,
-        parcel
+        parcel: buildRiderSafeParcel(parcel)
       });
     }
 
@@ -4298,16 +4468,58 @@ async function coordinatorConfirmRth(req, res) {
 }
 
 // GET /api/parcels/:parcelId/history
-// Returns complete parcel movement and status history
+// Returns complete parcel movement and status history (strictly role & ownership checked)
 async function getParcelHistory(req, res) {
   try {
     await ensureCustomerSchema();
-    const parcelId = String(req.params.parcelId || "").trim();
+    const parcelKey = String(req.params.parcelId || "").trim();
+    if (!parcelKey) {
+      return res.status(400).json({ success: false, message: "Parcel ID is required." });
+    }
+
+    const [parcelRows] = await pool.query(
+      `SELECT parcel_id, transaction_number, seller_id, rider_id
+       FROM parcels
+       WHERE UPPER(BTRIM(parcel_id)) = UPPER(BTRIM(?))
+          OR UPPER(BTRIM(COALESCE(transaction_number, ''))) = UPPER(BTRIM(?))
+       LIMIT 1`,
+      [parcelKey, parcelKey]
+    );
+
+    if (!parcelRows.length) {
+      return res.status(404).json({ success: false, message: "Parcel not found." });
+    }
+
+    const parcel = parcelRows[0];
+    const role = String(req.user?.role || "").toLowerCase();
+    const userId = Number(req.user?.user_id);
+
+    if (role === "seller") {
+      if (Number(parcel.seller_id) !== userId) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not authorized to view this parcel's history."
+        });
+      }
+    } else if (role === "rider") {
+      if (!parcel.rider_id || Number(parcel.rider_id) !== userId) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not authorized to view this parcel's history."
+        });
+      }
+    } else if (role !== "coordinator") {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to view this parcel's history."
+      });
+    }
+
     const [rows] = await pool.query(
       `SELECT * FROM parcel_history
-       WHERE parcel_id = ? OR transaction_number = ?
+       WHERE parcel_id = ? OR (transaction_number IS NOT NULL AND transaction_number = ?)
        ORDER BY created_at ASC, history_id ASC`,
-      [parcelId, parcelId]
+      [parcel.parcel_id, parcel.transaction_number || parcel.parcel_id]
     );
 
     res.json({
