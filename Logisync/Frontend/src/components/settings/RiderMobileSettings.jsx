@@ -110,6 +110,8 @@ export default function RiderMobileSettings({ role = "rider" }) {
   const [name, setName] = useState(profile.name === "Guest" ? "" : profile.name);
   const [email, setEmail] = useState(profile.email || "");
   const [localPhone, setLocalPhone] = useState(() => sanitizeLocalMobileDigits(profile.phone || ""));
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [errors, setErrors] = useState({});
   const [savingAccount, setSavingAccount] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -221,6 +223,9 @@ export default function RiderMobileSettings({ role = "rider" }) {
     }
   };
 
+  const emailChanged =
+    String(email || "").trim().toLowerCase() !== String(profile.email || "").trim().toLowerCase();
+
   const handleUpdateAccount = async (e) => {
     e.preventDefault();
     if (savingAccount) return;
@@ -239,6 +244,9 @@ export default function RiderMobileSettings({ role = "rider" }) {
       const phoneErr = validateMobileNumber(formattedPhone, { required: false, label: "Contact number" });
       if (phoneErr) nextErr.phone = "Enter a valid 10-digit PH mobile number starting with 9 (e.g. +63 912 345 6789).";
     }
+    if (emailChanged && !currentPassword) {
+      nextErr.currentPassword = "Enter your current password to confirm your email change.";
+    }
 
     setErrors(nextErr);
     if (Object.keys(nextErr).length > 0) return;
@@ -249,12 +257,16 @@ export default function RiderMobileSettings({ role = "rider" }) {
         name: cleanName,
         email: cleanEmail,
         phone: formattedPhone,
+        ...(emailChanged ? { currentPassword } : {}),
       });
+      setCurrentPassword("");
+      setShowConfirmPw(false);
       setSavedNotice("Your account details have been updated.");
       toast("Account updated successfully.");
     } catch (ex) {
       const msg = ex?.message || "Failed to update account details.";
-      if (/email/i.test(msg)) setErrors((prev) => ({ ...prev, email: msg }));
+      if (/password/i.test(msg)) setErrors((prev) => ({ ...prev, currentPassword: msg }));
+      else if (/email/i.test(msg)) setErrors((prev) => ({ ...prev, email: msg }));
       else if (/contact|phone|mobile/i.test(msg)) setErrors((prev) => ({ ...prev, phone: msg }));
       else setErrors((prev) => ({ ...prev, form: msg }));
       toast(msg, "error");
@@ -538,6 +550,40 @@ export default function RiderMobileSettings({ role = "rider" }) {
                   />
                   {errors.email && <p className="mt-1 text-[12px] font-semibold text-[#d94747]">{errors.email}</p>}
                 </div>
+
+                {emailChanged && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/75 p-3 dark:border-amber-800/60 dark:bg-amber-950/25">
+                    <label htmlFor="rider-acc-confirm-pw" className="mb-1.5 block text-[12px] font-bold text-amber-800 dark:text-amber-300">
+                      Current Password (required to change email)
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="rider-acc-confirm-pw"
+                        type={showConfirmPw ? "text" : "password"}
+                        autoComplete="current-password"
+                        value={currentPassword}
+                        onChange={(e) => {
+                          setCurrentPassword(e.target.value);
+                          setErrors((er) => ({ ...er, currentPassword: undefined, form: undefined }));
+                          setSavedNotice("");
+                        }}
+                        placeholder="Enter current password"
+                        className={`${fieldCls} pr-10`}
+                      />
+                      <button
+                        type="button"
+                        aria-label={showConfirmPw ? "Hide password" : "Show password"}
+                        onClick={() => setShowConfirmPw((v) => !v)}
+                        className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                      >
+                        <Icon name={showConfirmPw ? "eye-off" : "eye"} />
+                      </button>
+                    </div>
+                    {errors.currentPassword && (
+                      <p className="mt-1 text-[12px] font-semibold text-[#d94747]">{errors.currentPassword}</p>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label htmlFor="rider-acc-phone" className="mb-1.5 block text-[12.5px] font-bold text-slate-500 dark:text-[#b8b0a8]">

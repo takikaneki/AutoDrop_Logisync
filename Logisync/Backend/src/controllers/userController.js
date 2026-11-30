@@ -714,15 +714,16 @@ async function updateMyProfile(req, res) {
     }
 
     const [found] = await pool.query(
-      "SELECT user_id, role FROM users WHERE user_id = ? LIMIT 1",
+      "SELECT user_id, role, email, password_hash FROM users WHERE user_id = ? LIMIT 1",
       [userId]
     );
     if (!found.length) {
       return res.status(404).json({ success: false, message: "Account not found." });
     }
     const myRole = found[0].role;
+    const currentEmail = String(found[0].email || "").trim().toLowerCase();
 
-    const { name, email, phone, avatar } = req.body || {};
+    const { name, email, phone, avatar, currentPassword } = req.body || {};
     const sets = [];
     const vals = [];
 
@@ -740,15 +741,33 @@ async function updateMyProfile(req, res) {
       if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) {
         return res.status(400).json({ success: false, message: "Please enter a valid email address." });
       }
-      const [dup] = await pool.query(
-        "SELECT user_id FROM users WHERE LOWER(email) = LOWER(?) AND user_id <> ?",
-        [cleanEmail, userId]
-      );
-      if (dup.length) {
-        return res.status(409).json({ success: false, message: "Email is already registered to another account." });
+      // Only require current password confirmation when the email address is actually changing (SEC-20)
+      if (cleanEmail !== currentEmail) {
+        if (typeof currentPassword !== "string" || !currentPassword) {
+          return res.status(400).json({
+            success: false,
+            code: "PASSWORD_REQUIRED_FOR_EMAIL_CHANGE",
+            message: "Please enter your current password to change your email address.",
+          });
+        }
+        const passwordValid = await bcrypt.compare(currentPassword, found[0].password_hash || "");
+        if (!passwordValid) {
+          return res.status(400).json({
+            success: false,
+            code: "INVALID_CURRENT_PASSWORD",
+            message: "Incorrect current password. Your email address was not changed.",
+          });
+        }
+        const [dup] = await pool.query(
+          "SELECT user_id FROM users WHERE LOWER(email) = LOWER(?) AND user_id <> ?",
+          [cleanEmail, userId]
+        );
+        if (dup.length) {
+          return res.status(409).json({ success: false, message: "Email is already registered to another account." });
+        }
+        sets.push("email = ?");
+        vals.push(cleanEmail);
       }
-      sets.push("email = ?");
-      vals.push(cleanEmail);
     }
 
     if (phone !== undefined) {

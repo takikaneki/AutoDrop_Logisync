@@ -778,7 +778,7 @@ async function createParcel(req, res) {
 
     let parcelId = "";
     for (let attempt = 0; attempt < 15; attempt++) {
-      const candidate = `SL-${Math.floor(100000 + Math.random() * 900000)}`;
+      const candidate = `SL-${crypto.randomInt(100000, 1000000)}`;
       const [idCheck] = await pool.query(
         "SELECT 1 FROM parcels WHERE UPPER(parcel_id) = ? LIMIT 1",
         [candidate]

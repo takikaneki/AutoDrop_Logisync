@@ -60,7 +60,7 @@ async function listAuditLogs(req, res) {
     res.json({ success: true, logs, total });
   } catch (error) {
     console.error("listAuditLogs error:", error);
-    res.status(500).json({ success: false, message: "Failed to retrieve the activity log. Has database/migration-v2.sql been run?" });
+    res.status(500).json({ success: false, message: "Failed to retrieve the activity log." });
   }
 }
 

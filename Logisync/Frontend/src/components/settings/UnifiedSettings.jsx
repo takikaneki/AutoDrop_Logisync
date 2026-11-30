@@ -105,6 +105,8 @@ export default function UnifiedSettings() {
   const [name, setName] = useState(profile.name === "Guest" ? "" : profile.name);
   const [email, setEmail] = useState(profile.email);
   const [phone, setPhone] = useState(profile.phone || user?.phone || user?.contact_number || "");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [errors, setErrors] = useState({});
   const fileRef = useRef(null);
 
@@ -133,10 +135,15 @@ export default function UnifiedSettings() {
     setName(profile.name === "Guest" ? "" : profile.name);
     setEmail(displayEmail);
     setPhone(displayPhone);
+    setCurrentPassword("");
+    setShowConfirmPw(false);
     setErrors({});
     setEditingProfile(true);
     jumpTo("account-info", accountRef);
   };
+
+  const emailChanged =
+    String(email || "").trim().toLowerCase() !== String(displayEmail || "").trim().toLowerCase();
 
   const [savingProfile, setSavingProfile] = useState(false);
   const [cropFile, setCropFile] = useState(null);
@@ -150,6 +157,9 @@ export default function UnifiedSettings() {
     if (!/^\S+@\S+\.\S+$/.test(email)) err.email = "Please enter a valid email address.";
     const phoneErr = validateMobileNumber(phone, { required: false, label: "Mobile number" });
     if (phoneErr) err.phone = phoneErr;
+    if (emailChanged && !currentPassword) {
+      err.currentPassword = "Enter your current password to confirm your email change.";
+    }
     setErrors(err);
     if (Object.keys(err).length) return;
     setSavingProfile(true);
@@ -158,11 +168,20 @@ export default function UnifiedSettings() {
         name: name.trim(),
         email: email.trim(),
         phone: sanitizeMobileNumber(phone),
+        ...(emailChanged ? { currentPassword } : {}),
       });
+      setCurrentPassword("");
+      setShowConfirmPw(false);
       setEditingProfile(false);
       toast("Profile saved.");
     } catch (ex) {
-      toast(ex?.message || "Could not save profile changes.", "error");
+      const msg = ex?.message || "Could not save profile changes.";
+      if (/password/i.test(msg)) {
+        setErrors((prev) => ({ ...prev, currentPassword: msg }));
+      } else if (/email/i.test(msg)) {
+        setErrors((prev) => ({ ...prev, email: msg }));
+      }
+      toast(msg, "error");
     } finally {
       setSavingProfile(false);
     }
@@ -570,11 +589,51 @@ export default function UnifiedSettings() {
                       <input id="set-role" value={profile.role} disabled className={`${inputCls} opacity-60`} />
                     </div>
                   </div>
+                  {emailChanged && (
+                    <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-800/60 dark:bg-amber-950/25">
+                      <label className={labelCls} htmlFor="set-email-confirm-pw">
+                        Current Password <span className="font-semibold text-amber-700 dark:text-amber-300">(required to change email)</span>
+                      </label>
+                      <div className="relative mt-1">
+                        <input
+                          id="set-email-confirm-pw"
+                          type={showConfirmPw ? "text" : "password"}
+                          autoComplete="current-password"
+                          value={currentPassword}
+                          onChange={(e) => {
+                            setCurrentPassword(e.target.value);
+                            setErrors((er) => ({ ...er, currentPassword: undefined }));
+                          }}
+                          placeholder="Enter your current password to verify email change"
+                          className={`${inputCls} pr-10`}
+                        />
+                        <button
+                          type="button"
+                          aria-label={showConfirmPw ? "Hide password" : "Show password"}
+                          onClick={() => setShowConfirmPw((v) => !v)}
+                          className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                        >
+                          <Icon name={showConfirmPw ? "eye-off" : "eye"} />
+                        </button>
+                      </div>
+                      {errors.currentPassword && (
+                        <p className="mt-1 text-[12px] text-[#d94747]">{errors.currentPassword}</p>
+                      )}
+                    </div>
+                  )}
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <button type="submit" className={btnPrimary}>
-                      <Icon name="save" /> Save Changes
+                    <button type="submit" disabled={savingProfile} className={btnPrimary}>
+                      <Icon name="save" /> {savingProfile ? "Saving…" : "Save Changes"}
                     </button>
-                    <button type="button" onClick={() => setEditingProfile(false)} className={btnGhost}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCurrentPassword("");
+                        setShowConfirmPw(false);
+                        setEditingProfile(false);
+                      }}
+                      className={btnGhost}
+                    >
                       Cancel
                     </button>
                   </div>

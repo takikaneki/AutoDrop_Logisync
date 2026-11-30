@@ -284,28 +284,24 @@ async function listAnnouncements(req, res) {
     if (role === "rider") {
       query += " WHERE to_riders = TRUE";
     } else if (role === "seller") {
-      query += " WHERE to_sellers = TRUE AND LOWER(BTRIM(title)) <> 'itigil na ang softeng na tu'";
+      query += " WHERE to_sellers = TRUE";
     }
     query += " ORDER BY created_at DESC, announcement_id DESC LIMIT 100";
 
     const [rows] = await pool.query(query);
     return res.json({
       success: true,
-      announcements: rows.map((r) => {
-        const isRiderOnlyFix =
-          String(r.title || "").trim().toLowerCase() === "itigil na ang softeng na tu";
-        return {
-          id: r.client_id || `an-db-${r.announcement_id}`,
-          announcementId: r.announcement_id,
-          title: r.title,
-          message: r.message,
-          toRiders: parseStrictBool(r.to_riders, false),
-          toSellers: isRiderOnlyFix ? false : parseStrictBool(r.to_sellers, false),
-          coordinatorName: r.coordinator_name,
-          ts: new Date(r.created_at).getTime() || Date.now(),
-          createdAt: r.created_at,
-        };
-      }),
+      announcements: rows.map((r) => ({
+        id: r.client_id || `an-db-${r.announcement_id}`,
+        announcementId: r.announcement_id,
+        title: r.title,
+        message: r.message,
+        toRiders: parseStrictBool(r.to_riders, false),
+        toSellers: parseStrictBool(r.to_sellers, false),
+        coordinatorName: r.coordinator_name,
+        ts: new Date(r.created_at).getTime() || Date.now(),
+        createdAt: r.created_at,
+      })),
     });
   } catch (error) {
     console.error("listAnnouncements error:", error);
