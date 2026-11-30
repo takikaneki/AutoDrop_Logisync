@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SPX_LOGO_DATA_URL } from "../../data/spxLogo.js";
 import ContactUsModal from "./ContactUsModal.jsx";
+import MobileAppLanding from "./MobileAppLanding.jsx";
 import Icon from "../Icon.jsx";
 
 // One-time scroll reveal hook: animates an element once when it enters the viewport and never repeats.
@@ -344,13 +345,28 @@ export default function WelcomeIntro({ onComplete }) {
 
   return (
     <div
-      className={`min-h-[100dvh] w-full overflow-x-clip bg-white text-slate-900 transition-opacity duration-300 ${
+      className={`max-[820px]:h-[100dvh] max-[820px]:max-h-[100dvh] max-[820px]:overflow-hidden min-[821px]:min-h-[100dvh] w-full overflow-x-clip bg-white text-slate-900 transition-opacity duration-300 ${
         leavingToSignIn ? "opacity-0" : "opacity-100"
       }`}
     >
-      {/* 1. INITIAL LOADING ANIMATION (Inspired by Airship Express) */}
-      {!loaderDone && <AirshipLoader progress={loadingProgress} exiting={loadingProgress >= 100} />}
+      {/* 1. INITIAL LOADING ANIMATION (Desktop only — mobile lands instantly on native app screen) */}
+      {!loaderDone && (
+        <div className="hidden min-[821px]:block">
+          <AirshipLoader progress={loadingProgress} exiting={loadingProgress >= 100} />
+        </div>
+      )}
 
+      {/* MOBILE APP LANDING VIEW (<= 820px): Non-scrollable 100dvh native-app welcome screen */}
+      <div className="min-[821px]:hidden">
+        <MobileAppLanding
+          visible
+          onSignIn={handleGoToSignIn}
+          onContact={openContactModal}
+        />
+      </div>
+
+      {/* DESKTOP WEBSITE VIEW (>= 821px): Full editorial welcome page preserved */}
+      <div className="hidden min-[821px]:block">
       {/* 2. TOP UTILITY BAR + STICKY NAVIGATION BAR */}
       <div
         className={`bg-slate-950 px-4 py-2 text-[11px] font-medium text-slate-300 transition-opacity duration-300 sm:px-8 ${
@@ -1214,6 +1230,7 @@ export default function WelcomeIntro({ onComplete }) {
           </div>
         </div>
       </footer>
+      </div>
 
       {/* Contact Us Pop-up Modal */}
       <ContactUsModal open={contactModalOpen} onClose={() => setContactModalOpen(false)} />
