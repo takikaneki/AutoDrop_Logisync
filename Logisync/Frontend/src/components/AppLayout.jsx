@@ -97,7 +97,7 @@ export default function AppLayout() {
           }`}
         >
           <div
-            className={`mx-auto w-full max-w-[1440px] min-w-0 flex-1 ${
+            className={`mx-auto w-full max-w-[1440px] min-w-0 flex-1 min-[821px]:min-h-[calc(100dvh-84px)] ${
               isEdgeMobile
                 ? "pb-8 max-[820px]:pb-0"
                 : "pb-8 max-[820px]:pb-5"
