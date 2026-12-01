@@ -1,6 +1,7 @@
 const express = require("express");
 
 const {
+  publicTrackParcel,
   listSellerCustomers,
   getParcelDraft,
   saveParcelDraft,
@@ -39,6 +40,9 @@ const { authenticateToken, authorizeRoles, requireRiderType } = require("../midd
 const { uploadVideo: uploadVideoMiddleware } = require("../middleware/upload");
 
 const router = express.Router();
+
+// Public non-PII shipment tracking by transaction number (landing page tracker)
+router.get("/track/:transactionNumber", publicTrackParcel);
 
 // Listahan ng parcels (seller = sarili lang, coordinator = lahat)
 router.get("/", authenticateToken, authorizeRoles("seller", "coordinator"), listParcels);

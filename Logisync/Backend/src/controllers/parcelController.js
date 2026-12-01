@@ -4724,7 +4724,198 @@ async function deleteParcelDraft(req, res) {
   }
 }
 
+// Lightweight per-IP rate limiter for public shipment status tracking (no PII returned)
+const publicTrackHits = new Map();
+const PUBLIC_TRACK_WINDOW_MS = 5 * 60 * 1000;
+const PUBLIC_TRACK_MAX_HITS = 45;
+
+function checkPublicTrackRateLimit(ip) {
+  const now = Date.now();
+  const key = String(ip || "unknown").slice(0, 64);
+  const existing = publicTrackHits.get(key);
+  if (!existing || now > existing.resetAt) {
+    if (publicTrackHits.size > 500) publicTrackHits.clear();
+    publicTrackHits.set(key, { count: 1, resetAt: now + PUBLIC_TRACK_WINDOW_MS });
+    return { allowed: true };
+  }
+  existing.count += 1;
+  if (existing.count > PUBLIC_TRACK_MAX_HITS) {
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)) };
+  }
+  return { allowed: true };
+}
+
+function resolvePublicTrackingStatus(row) {
+  const status = String(row.status || "").trim().toUpperCase();
+  const delivery = String(row.delivery_status || "").trim().toUpperCase();
+  const rthStatus = String(row.rth_status || "").trim().toUpperCase();
+
+  if (status === "DELIVERED" || delivery === "DELIVERED") {
+    return {
+      code: "DELIVERED",
+      label: "Delivered",
+      detail: "Successfully delivered to the recipient.",
+      tone: "emerald",
+      icon: "circle-check",
+    };
+  }
+  if (status === "RTH_CONFIRMED" || rthStatus === "CONFIRMED") {
+    return {
+      code: "RTH_CONFIRMED",
+      label: "Returned to Hub (Confirmed)",
+      detail: "Parcel has been returned and verified at SPX Express Hub.",
+      tone: "red",
+      icon: "undo-2",
+    };
+  }
+  if (
+    status === "RETURN_TO_HUB" ||
+    status === "RTH_PENDING" ||
+    status === "DELIVERY_FAILED" ||
+    delivery === "RETURN_TO_HUB" ||
+    Boolean(row.return_to_hub)
+  ) {
+    return {
+      code: "RETURN_TO_HUB",
+      label: "Return to Hub",
+      detail: "Parcel is on its way back to SPX Express Trece Martires Hub.",
+      tone: "red",
+      icon: "undo-2",
+    };
+  }
+  if (status === "RESCHEDULED" || Boolean(row.rescheduled)) {
+    return {
+      code: "RESCHEDULED",
+      label: "Rescheduled for Delivery",
+      detail: row.scheduled_for
+        ? `Scheduled for next delivery attempt (${String(row.scheduled_for).slice(0, 10)}).`
+        : "Queued for next-day delivery re-attempt.",
+      tone: "amber",
+      icon: "calendar-check",
+    };
+  }
+  if (status === "OUT_FOR_DELIVERY" || delivery === "TO_DELIVER") {
+    return {
+      code: "OUT_FOR_DELIVERY",
+      label: "In Transit • Out for Delivery",
+      detail: "Dispatched with an SPX Express rider for delivery.",
+      tone: "blue",
+      icon: "truck",
+    };
+  }
+  if (status === "VERIFIED") {
+    return {
+      code: "VERIFIED",
+      label: "Ready for Delivery",
+      detail: "Verified at SPX Express Hub • Ready for rider dispatch.",
+      tone: "emerald",
+      icon: "shield-check",
+    };
+  }
+  if (status === "VIDEO_SUBMITTED") {
+    return {
+      code: "VIDEO_SUBMITTED",
+      label: "Under Hub Verification",
+      detail: "Packing verification submitted • Awaiting coordinator review.",
+      tone: "amber",
+      icon: "video",
+    };
+  }
+  if (status === "REUPLOAD_REQUESTED") {
+    return {
+      code: "REUPLOAD_REQUESTED",
+      label: "Verification Update Needed",
+      detail: "Awaiting updated packing verification from the seller.",
+      tone: "amber",
+      icon: "clock",
+    };
+  }
+  if (status === "REJECTED") {
+    return {
+      code: "REJECTED",
+      label: "Verification Rejected",
+      detail: "Parcel did not pass pre-dispatch hub verification.",
+      tone: "red",
+      icon: "circle-x",
+    };
+  }
+  return {
+    code: status || "PENDING",
+    label: "Booked • Preparing Shipment",
+    detail: "Parcel registered • Awaiting pre-dispatch packing verification.",
+    tone: "slate",
+    icon: "package",
+  };
+}
+
+// Public non-PII shipment status lookup by transaction number (used on the landing page)
+async function publicTrackParcel(req, res) {
+  try {
+    const ip =
+      String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() ||
+      req.ip ||
+      "unknown";
+    const rl = checkPublicTrackRateLimit(ip);
+    if (!rl.allowed) {
+      res.setHeader("Retry-After", String(rl.retryAfterSec));
+      return res.status(429).json({
+        success: false,
+        message: "Too many tracking requests. Please wait a moment and try again.",
+      });
+    }
+
+    const raw = String(req.params.transactionNumber || "").trim().toUpperCase();
+    if (!raw || !/^[A-Z0-9-]{6,32}$/.test(raw)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid transaction number (e.g. PH0157025998K or PH260118904512).",
+      });
+    }
+
+    const [rows] = await db.query(
+      `SELECT transaction_number, status, delivery_status, return_to_hub, rth_status,
+              rescheduled, scheduled_for, delivered_at, updated_at, created_at
+       FROM parcels
+       WHERE UPPER(BTRIM(transaction_number)) = ?
+       LIMIT 1`,
+      [raw]
+    );
+
+    if (!rows || rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        found: false,
+        message: `No shipment found for "${raw}". Please double-check your transaction number.`,
+      });
+    }
+
+    const row = rows[0];
+    const mapped = resolvePublicTrackingStatus(row);
+
+    return res.json({
+      success: true,
+      found: true,
+      tracking: {
+        transactionNumber: row.transaction_number,
+        status: mapped.code,
+        statusLabel: mapped.label,
+        detail: mapped.detail,
+        tone: mapped.tone,
+        icon: mapped.icon,
+        updatedAt: row.delivered_at || row.updated_at || row.created_at || null,
+      },
+    });
+  } catch (error) {
+    console.error("publicTrackParcel error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to check shipment status right now. Please try again.",
+    });
+  }
+}
+
 module.exports = {
+  publicTrackParcel,
   listSellerCustomers,
   getParcelDraft,
   saveParcelDraft,

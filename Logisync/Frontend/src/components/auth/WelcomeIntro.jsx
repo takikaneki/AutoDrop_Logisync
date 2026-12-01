@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { API_BASE_URL } from "../../api.js";
 import { SPX_LOGO_DATA_URL } from "../../data/spxLogo.js";
 import ContactUsModal from "./ContactUsModal.jsx";
 import MobileAppLanding from "./MobileAppLanding.jsx";
@@ -271,8 +272,10 @@ export default function WelcomeIntro({ onComplete }) {
   const [leavingToSignIn, setLeavingToSignIn] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [contactModalOpen, setContactModalOpen] = useState(false);
-  const [demoTracking, setDemoTracking] = useState("TXN-2026-SPX-00184");
-  const [demoTracked, setDemoTracked] = useState(false);
+  const [trackingInput, setTrackingInput] = useState("");
+  const [trackingLoading, setTrackingLoading] = useState(false);
+  const [trackingResult, setTrackingResult] = useState(null);
+  const [trackingError, setTrackingError] = useState("");
   const [heroReady, setHeroReady] = useState(false);
   const [heroStepReveal, setHeroStepReveal] = useState(-1);
 
@@ -341,6 +344,35 @@ export default function WelcomeIntro({ onComplete }) {
     if (e) e.preventDefault();
     setMobileMenuOpen(false);
     setContactModalOpen(true);
+  };
+
+  const handleTrackShipment = async (e) => {
+    if (e) e.preventDefault();
+    const code = String(trackingInput || "").trim().toUpperCase();
+    if (!code) {
+      setTrackingResult(null);
+      setTrackingError("Please enter a transaction number (e.g. PH0157025998K or PH260118904512).");
+      return;
+    }
+    setTrackingLoading(true);
+    setTrackingError("");
+    setTrackingResult(null);
+    try {
+      const res = await fetch(`${API_BASE_URL}/parcels/track/${encodeURIComponent(code)}`, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.tracking) {
+        setTrackingError(data?.message || `No shipment found for "${code}".`);
+      } else {
+        setTrackingResult(data.tracking);
+      }
+    } catch {
+      setTrackingError("Unable to reach the tracking server. Please check your connection and try again.");
+    } finally {
+      setTrackingLoading(false);
+    }
   };
 
   return (
@@ -908,49 +940,112 @@ export default function WelcomeIntro({ onComplete }) {
             </span>
           </div>
 
-          {/* AP Cargo–Style Waybill Verification Preview Box */}
+          {/* Live Shipment Tracking Box */}
           <div
             ref={waybillRef}
             className={`mx-auto mt-7 max-w-2xl rounded-3xl bg-white p-4 text-left text-slate-900 shadow-2xl transition-all duration-[1000ms] ease-[cubic-bezier(0.16,1,0.3,1)] sm:mt-8 sm:p-6 ${
               waybillShown ? "translate-y-0 scale-100 opacity-100" : "translate-y-10 scale-[0.96] opacity-0"
             }`}
           >
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <div className="flex flex-1 items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+            <form onSubmit={handleTrackShipment} className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="flex flex-1 items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 focus-within:border-brand focus-within:bg-white focus-within:ring-4 focus-within:ring-brand/15">
                 <Icon name="barcode" className="text-lg text-brand" />
                 <input
                   type="text"
-                  value={demoTracking}
+                  value={trackingInput}
                   onChange={(e) => {
-                    setDemoTracking(e.target.value);
-                    setDemoTracked(false);
+                    setTrackingInput(e.target.value.toUpperCase());
+                    if (trackingError) setTrackingError("");
+                    if (trackingResult) setTrackingResult(null);
                   }}
-                  placeholder="Enter LogiSync waybill or transaction number..."
-                  aria-label="Waybill number preview"
-                  className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-slate-800 outline-none placeholder:text-slate-400"
+                  placeholder="e.g. PH0157025998K or PH260118904512"
+                  aria-label="Transaction number"
+                  className="min-w-0 flex-1 bg-transparent text-sm font-semibold uppercase tracking-wide text-slate-800 outline-none placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-400"
                 />
               </div>
               <button
-                type="button"
-                onClick={() => setDemoTracked(true)}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#d9482b] px-6 py-3.5 text-sm font-extrabold text-white shadow-md transition hover:bg-[#bf3a20]"
+                type="submit"
+                disabled={trackingLoading}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#d9482b] px-6 py-3.5 text-sm font-extrabold text-white shadow-md transition hover:bg-[#bf3a20] disabled:cursor-not-allowed disabled:opacity-65"
               >
-                <span>Track Shipment</span>
-                <Icon name="package-open" />
+                {trackingLoading ? (
+                  <>
+                    <Icon name="loader-2" className="animate-spin" />
+                    <span>Tracking...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Track Shipment</span>
+                    <Icon name="package-open" />
+                  </>
+                )}
               </button>
-            </div>
+            </form>
+
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
               <span className="inline-flex items-center gap-1.5">
                 <Icon name="info" className="shrink-0 text-brand" />
-                <span>The transaction number &amp; QR code are located on the upper-right of your LogiSync Waybill.</span>
-              </span>
-              {demoTracked && (
-                <span className="inline-flex animate-popup items-center gap-1.5 font-bold text-emerald-600">
-                  <Icon name="circle-check" className="shrink-0" />
-                  <span>Verified at SPX Hub • Ready for Rider Dispatch</span>
+                <span>
+                  Enter your SPX / LogiSync transaction number (<strong className="font-semibold text-slate-700">PH</strong> + 10–12 digits, with or without trailing uppercase letter).
                 </span>
-              )}
+              </span>
             </div>
+
+            {trackingError && (
+              <div
+                role="alert"
+                className="mt-3 flex animate-popup items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700"
+              >
+                <Icon name="circle-alert" className="shrink-0 text-sm text-red-500" />
+                <span>{trackingError}</span>
+              </div>
+            )}
+
+            {trackingResult && (() => {
+              const toneStyles = {
+                emerald: "border-emerald-200 bg-emerald-50/90 text-emerald-800",
+                blue: "border-blue-200 bg-blue-50/90 text-blue-800",
+                amber: "border-amber-200 bg-amber-50/90 text-amber-800",
+                red: "border-red-200 bg-red-50/90 text-red-800",
+                slate: "border-slate-200 bg-slate-50 text-slate-800",
+              }[trackingResult.tone] || "border-slate-200 bg-slate-50 text-slate-800";
+
+              const updatedText = trackingResult.updatedAt
+                ? new Date(trackingResult.updatedAt).toLocaleString("en-PH", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })
+                : null;
+
+              return (
+                <div
+                  role="status"
+                  className={`mt-3 flex animate-popup flex-col gap-1 rounded-2xl border px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${toneStyles}`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <Icon name={trackingResult.icon || "circle-check"} className="mt-0.5 shrink-0 text-base" />
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-black tracking-wide uppercase">
+                          {trackingResult.transactionNumber}
+                        </span>
+                        <span className="text-xs opacity-50">•</span>
+                        <span className="text-sm font-extrabold">{trackingResult.statusLabel}</span>
+                      </div>
+                      <p className="mt-0.5 text-xs font-medium opacity-85">{trackingResult.detail}</p>
+                    </div>
+                  </div>
+                  {updatedText && (
+                    <span className="shrink-0 text-[11px] font-semibold opacity-75">
+                      Updated {updatedText}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* 3 Large SPX Express Service Photo Cards */}
