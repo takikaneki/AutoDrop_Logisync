@@ -16,6 +16,7 @@ const STATUS = {
   READY_FOR_DELIVERY: { label: "Ready for Delivery", cls: green },
   "Ready for Delivery": { label: "Ready for Delivery", cls: green },
   REJECTED: { label: "Rejected", cls: red },
+  Rejected: { label: "Rejected", cls: red },
   REUPLOAD_REQUESTED: { label: "Reupload requested", cls: orange },
   RESCHEDULED: { label: "Rescheduled for Delivery", cls: amber },
   Rescheduled: { label: "Rescheduled for Delivery", cls: amber },
@@ -41,7 +42,13 @@ export function getParcelStatus(parcel) {
   if (!parcel) return "In Transit";
   const status = String(parcel.delivery_status || "").toLowerCase();
   const parcelStatus = String(parcel.status || "").toLowerCase();
+  const verifStatus = String(parcel.verification_status || "").toLowerCase();
   const rthStatus = String(parcel.rth_status || "").toUpperCase();
+
+  // Rejected parcels permanently remain Rejected and are never converted to another status
+  if (parcelStatus === "rejected" || verifStatus === "rejected") {
+    return "Rejected";
+  }
 
   if (
     rthStatus === "CONFIRMED" ||

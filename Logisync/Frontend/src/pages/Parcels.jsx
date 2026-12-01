@@ -54,6 +54,7 @@ const statusIcons = {
   "Return to Hub – Confirmed": "undo-2",
   "Return to Hub": "undo-2",
   "Failed Delivery": "triangle-alert",
+  Rejected: "circle-x",
 };
 
 const PAGE_SIZE = 10;
@@ -66,6 +67,7 @@ const STATUS_OPTIONS = [
   "Return to Hub – Confirmed",
   "Return to Hub",
   "Failed Delivery",
+  "Rejected",
   "Failed / Return to Hub",
 ];
 const REPORT_DEFAULTS = { status: "All", seller: "All", rider: "All", from: "", to: "" };
@@ -87,14 +89,16 @@ function mapParcel(rawParcel, index) {
   const iso = validDate ? date.toISOString().slice(0, 10) : parcel.iso || "";
 
   let resolvedStatus = getParcelStatus(parcel);
-  if (parcel.rth_status === "CONFIRMED" || parcel.status === "RTH_CONFIRMED") {
-    resolvedStatus = "Return to Hub – Confirmed";
-  } else if (parcel.rth_status === "PENDING_CONFIRMATION" || parcel.status === "RTH_PENDING") {
-    resolvedStatus = "Return to Hub – Pending Confirmation";
-  } else if (parcel.returnToHub) {
-    resolvedStatus = "Return to Hub";
-  } else if (parcel.rescheduled && resolvedStatus !== "Delivered") {
-    resolvedStatus = "Rescheduled for Delivery";
+  if (resolvedStatus !== "Rejected") {
+    if (parcel.rth_status === "CONFIRMED" || parcel.status === "RTH_CONFIRMED") {
+      resolvedStatus = "Return to Hub – Confirmed";
+    } else if (parcel.rth_status === "PENDING_CONFIRMATION" || parcel.status === "RTH_PENDING") {
+      resolvedStatus = "Return to Hub – Pending Confirmation";
+    } else if (parcel.returnToHub) {
+      resolvedStatus = "Return to Hub";
+    } else if (parcel.rescheduled && resolvedStatus !== "Delivered") {
+      resolvedStatus = "Rescheduled for Delivery";
+    }
   }
 
   return {
@@ -144,6 +148,7 @@ const filterReportRows = (parcels, q) =>
         (q.status === "In Transit" && (p.status === "In Transit" || p.status === "Rescheduled")) ||
         (q.status === "Failed / Return to Hub" &&
           (p.status === "Failed Delivery" ||
+            p.status === "Rejected" ||
             p.status === "Return to Hub" ||
             String(p.status || "").startsWith("Return to Hub") ||
             p.returnToHub))) &&
@@ -326,7 +331,7 @@ export default function Parcels() {
     const r = reportResult.rows;
     const count = (...s) => r.filter((p) => s.includes(p.status)).length;
     const delivered = count("Delivered");
-    const failed = count("Failed Delivery", "Return to Hub");
+    const failed = count("Failed Delivery", "Rejected", "Return to Hub", "Return to Hub – Confirmed", "Return to Hub – Pending Confirmation");
     return {
       total: r.length,
       delivered,
@@ -352,6 +357,7 @@ export default function Parcels() {
         result.Delivered += 1;
       } else if (
         parcel.status === "Failed Delivery" ||
+        parcel.status === "Rejected" ||
         parcel.status === "Return to Hub" ||
         String(parcel.status || "").startsWith("Return to Hub") ||
         parcel.returnToHub
@@ -370,8 +376,8 @@ export default function Parcels() {
       (parcel) =>
         (status === "All Status" ||
           parcel.status === status ||
-          (status === "Failed Delivery" && (parcel.status === "Failed Delivery" || parcel.status === "Return to Hub" || String(parcel.status || "").startsWith("Return to Hub") || parcel.returnToHub)) ||
-          (status === "Failed / Return to Hub" && (parcel.status === "Failed Delivery" || parcel.status === "Return to Hub" || String(parcel.status || "").startsWith("Return to Hub") || parcel.returnToHub)) ||
+          (status === "Failed Delivery" && (parcel.status === "Failed Delivery" || parcel.status === "Rejected" || parcel.status === "Return to Hub" || String(parcel.status || "").startsWith("Return to Hub") || parcel.returnToHub)) ||
+          (status === "Failed / Return to Hub" && (parcel.status === "Failed Delivery" || parcel.status === "Rejected" || parcel.status === "Return to Hub" || String(parcel.status || "").startsWith("Return to Hub") || parcel.returnToHub)) ||
           (status === "In Transit" && (parcel.status === "In Transit" || parcel.status === "Rescheduled"))) &&
         (!query ||
           [

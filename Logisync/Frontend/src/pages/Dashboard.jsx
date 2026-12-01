@@ -88,6 +88,8 @@ export default function Dashboard() {
         const s = getParcelStatus(p);
         return (
           s === "Failed Delivery" ||
+          s === "Rejected" ||
+          String(p.status || "").toUpperCase() === "REJECTED" ||
           s === "Return to Hub" ||
           String(s || "").startsWith("Return to Hub") ||
           Boolean(p.returnToHub || p.return_to_hub)

@@ -770,6 +770,16 @@ export default function Verification() {
                   <button disabled={deciding} className={btnDanger} onClick={() => decide("reject", "Rejected parcel")}><Icon name="circle-x" /> Reject Parcel</button>
                 </div>
               </div>
+            ) : p.status === "REJECTED" ? (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-[13px] text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+                <strong className="flex items-center gap-1.5 font-bold">
+                  <Icon name="circle-x" />
+                  Permanently Rejected
+                </strong>
+                <p className="mt-1 text-[12.5px]">
+                  This parcel&apos;s status remains permanently <strong>Rejected</strong>. It remains at the hub, is blocked from rider custody and delivery, and cannot be edited, re-uploaded, or converted into another status.
+                </p>
+              </div>
             ) : (
               <p className="rounded-lg bg-[#f7f7f7] p-3 text-[13px] text-[#888] dark:bg-night-head">
                 {p.status === "VIDEO_SUBMITTED" ? "No video to review." : `No decision needed. Current status: ${statusInfo(p.status).label}.`}

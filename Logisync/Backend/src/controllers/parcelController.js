@@ -2212,7 +2212,8 @@ async function saveDecision(req, res, decision) {
     await connection.beginTransaction();
 
     const [parcels] = await connection.query(
-      `SELECT parcel_id, seller_id, discrete_item, discreet_status, content_category
+      `SELECT parcel_id, transaction_number, seller_id, status, verification_status,
+              discrete_item, discreet_status, content_category
        FROM parcels WHERE parcel_id = ? FOR UPDATE`,
       [req.params.parcelId]
     );
@@ -2223,6 +2224,18 @@ async function saveDecision(req, res, decision) {
     }
 
     const currentParcel = parcels[0];
+    const currentStatusUpper = String(currentParcel.status || "").toUpperCase();
+    const currentVerifUpper = String(currentParcel.verification_status || "").toUpperCase();
+
+    // Permanent rejection rule: rejected parcels cannot be verified, re-uploaded, or converted to another status
+    if (currentStatusUpper === "REJECTED" || currentVerifUpper === "REJECTED") {
+      await connection.rollback();
+      return res.status(409).json({
+        success: false,
+        code: "PARCEL_PERMANENTLY_REJECTED",
+        message: "This parcel has been permanently rejected and its status cannot be changed."
+      });
+    }
 
     let verificationStatus = "PENDING";
     let parcelStatus = "VIDEO_SUBMITTED";
@@ -3416,6 +3429,14 @@ async function coordinatorInitiateReturnToHub(req, res) {
       return res.status(404).json({ success: false, message: "Parcel not found." });
     }
     const p = rows[0];
+
+    if (String(p.status || "").toUpperCase() === "REJECTED" || String(p.verification_status || "").toUpperCase() === "REJECTED") {
+      return res.status(409).json({
+        success: false,
+        code: "PARCEL_PERMANENTLY_REJECTED",
+        message: "Rejected parcels permanently remain Rejected and cannot be converted into Return to Hub."
+      });
+    }
 
     await pool.query(
       `UPDATE parcels
@@ -4680,6 +4701,16 @@ async function coordinatorConfirmRth(req, res) {
       return res.status(404).json({ success: false, message: "Parcel not found." });
     }
     const p = rows[0];
+
+    // Permanent rejection guard: rejected parcels cannot be converted into RTH
+    if (String(p.status || "").toUpperCase() === "REJECTED" || String(p.verification_status || "").toUpperCase() === "REJECTED") {
+      await connection.rollback();
+      return res.status(409).json({
+        success: false,
+        code: "PARCEL_PERMANENTLY_REJECTED",
+        message: "Rejected parcels permanently remain Rejected and cannot be converted into Return to Hub."
+      });
+    }
 
     // Prevent duplicate confirmation
     if (p.rth_status === "CONFIRMED" || p.status === "RTH_CONFIRMED" || Boolean(p.rth_confirmed_at)) {
