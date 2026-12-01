@@ -72,6 +72,7 @@ export default function CreateParcel() {
   const [errors, setErrors] = useState({});
   const [apiError, setApiError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [created, setCreated] = useState(null);
   const [scanned, setScanned] = useState(false);
   const [txnLookupMessage, setTxnLookupMessage] = useState("");
@@ -709,6 +710,7 @@ export default function CreateParcel() {
 
   const onSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current || submitting) return;
     setApiError("");
 
     const found = validateParcel(values);
@@ -724,6 +726,7 @@ export default function CreateParcel() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const payload = {
@@ -753,6 +756,7 @@ export default function CreateParcel() {
         forceOffline: typeof navigator !== "undefined" && navigator.onLine === false,
       });
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

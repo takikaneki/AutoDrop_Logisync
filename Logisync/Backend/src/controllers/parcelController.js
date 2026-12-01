@@ -16,6 +16,10 @@ const {
   ensureDuplicateClaimSchema,
   recordDuplicateClaimAlert
 } = require("../utils/duplicateClaimAlerts");
+const {
+  validateVideoBuffer,
+  validateDeliveryProofImage
+} = require("../middleware/upload");
 
 const VALID_CONTENT_CATEGORIES = [
   "Clothing and Accessories",
@@ -1723,6 +1727,14 @@ async function uploadVideo(req, res) {
       fileSize = Math.max(0, Number(req.body?.file_size) || 0);
       mimeType = String(req.body?.mime_type || "video/mp4").trim().slice(0, 100);
     } else {
+      const videoCheck = validateVideoBuffer(req.file?.buffer);
+      if (!videoCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          message: videoCheck.message
+        });
+      }
+
       if (
         !process.env.CLOUDINARY_CLOUD_NAME ||
         !process.env.CLOUDINARY_API_KEY ||
@@ -2866,6 +2878,13 @@ async function finishDelivery(req, res, outcome) {
       return res.status(400).json({ success: false, message: "A reason is required for a failed delivery." });
     }
 
+    if (proof) {
+      const proofCheck = validateDeliveryProofImage(proof);
+      if (!proofCheck.valid) {
+        return res.status(400).json({ success: false, message: proofCheck.message });
+      }
+    }
+
     connection = await pool.getConnection();
     await connection.beginTransaction();
 
@@ -2873,8 +2892,11 @@ async function finishDelivery(req, res, outcome) {
       `SELECT * FROM parcels
        WHERE UPPER(BTRIM(parcel_id)) = UPPER(BTRIM(?))
           OR UPPER(BTRIM(COALESCE(transaction_number, ''))) = UPPER(BTRIM(?))
+       ORDER BY CASE WHEN UPPER(BTRIM(parcel_id)) = UPPER(BTRIM(?)) THEN 0 ELSE 1 END,
+                (released_transaction_at IS NULL) DESC,
+                created_at DESC
        LIMIT 1 FOR UPDATE`,
-      [key, key]
+      [key, key, key]
     );
 
     if (!rows.length) {
@@ -2882,6 +2904,22 @@ async function finishDelivery(req, res, outcome) {
       return res.status(404).json({ success: false, message: "Parcel not found." });
     }
     const parcel = rows[0];
+
+    // Prevent unverified or rejected parcels from being marked Delivered / Failed by a rider
+    const isVerified =
+      parcel.status !== "REJECTED" &&
+      (parcel.status === "VERIFIED" ||
+        parcel.verification_status === "VERIFIED" ||
+        parcel.delivery_status === "TO_DELIVER" ||
+        parcel.delivery_status === "RESCHEDULED" ||
+        parcel.delivery_status === "FAILED");
+    if (!isVerified) {
+      await connection.rollback();
+      return res.status(409).json({
+        success: false,
+        message: "This parcel is not verified yet and cannot be updated for delivery."
+      });
+    }
 
     // Enforce rider assignment
     if (parcel.rider_id && Number(parcel.rider_id) !== Number(req.user.user_id)) {
@@ -3589,6 +3627,7 @@ async function scanUnified(req, res) {
           OR UPPER(BTRIM(p.parcel_id)) = UPPER(BTRIM(?))
           OR UPPER(BTRIM(COALESCE(p.transaction_number, ''))) = UPPER(BTRIM(?))
           OR UPPER(BTRIM(p.parcel_id)) = UPPER(BTRIM(?))
+       ORDER BY (p.released_transaction_at IS NULL) DESC, p.created_at DESC
        LIMIT 1`,
       [rawCode, rawCode, cleanCode, cleanCode]
     );
