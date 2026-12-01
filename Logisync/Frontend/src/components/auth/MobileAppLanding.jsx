@@ -1,364 +1,431 @@
 import { useEffect, useRef, useState } from "react";
 import { SPX_LOGO_DATA_URL } from "../../data/spxLogo.js";
-import spxMobileHero from "../../assets/spx-mobile-hero.jpg";
 import Icon from "../Icon.jsx";
 
 const MOBILE_SLIDES = [
   {
-    id: "verify-deliver",
-    badgeLeft: { icon: "shield-check", label: "Hub Verified", tone: "emerald" },
-    badgeRight: { icon: "qr-code", label: "QR Synced", tone: "orange" },
-    headlineTop: "Delivery,",
-    headlineAccent: "simplified.",
-    subtitle: "Parcel verification, QR dispatch, and real-time delivery sync for SPX Express Hub.",
+    id: "smart-shipping",
+    image: "/images/spx-truck-road.jpg",
+    imagePosition: "object-[36%_center]",
+    headlineTop: "Smart Shipping",
+    headlineBottom: "Made Simple",
+    subtitle: "Stay updated every step of the way with live hub verification and SPX parcel tracking.",
   },
   {
-    id: "video-proof",
-    badgeLeft: { icon: "video", label: "Video Proof", tone: "orange" },
-    badgeRight: { icon: "circle-check", label: "100% Checked", tone: "emerald" },
-    headlineTop: "Packing proof,",
-    headlineAccent: "hub verified.",
-    subtitle: "Sellers upload packing videos and Coordinators clear every parcel before dispatch.",
+    id: "hub-verified",
+    image: "/images/spx-sorting-center.jpg",
+    imagePosition: "object-center",
+    headlineTop: "Packing Proof,",
+    headlineBottom: "Hub Verified",
+    subtitle: "Sellers upload pre-dispatch packing videos cleared directly by SPX Trece Martires Hub.",
   },
   {
-    id: "last-mile",
-    badgeLeft: { icon: "truck", label: "Last-Mile Sync", tone: "orange" },
-    badgeRight: { icon: "calendar-check", label: "Smart Retry", tone: "emerald" },
-    headlineTop: "Every parcel,",
-    headlineAccent: "always on track.",
-    subtitle: "Scan unified QR waybills for instant delivery proof, reschedules, and hub returns.",
+    id: "fast-riders",
+    image: "/images/spx-riders-moto.jpg",
+    imagePosition: "object-[58%_25%]",
+    headlineTop: "Every Parcel,",
+    headlineBottom: "Always On Track",
+    subtitle: "Scan unified QR waybills for fast rider dispatch, smart retries, and doorstep proof.",
   },
 ];
 
-const MAX_DRAG_LIFT_PX = 148;
-const SIGN_IN_TRIGGER_PX = 68;
+const KNOB_SIZE = 46;
+const TRACK_PAD = 6;
+const SPLASH_DURATION_MS = 1050;
 
 /**
- * Non-scrollable (100dvh) native-app-style mobile landing screen for LogiSync × SPX Express.
- * Single Help CTA in the bottom sheet; dragging/swiping the white sheet upward
- * smoothly transitions directly into the existing Sign In screen.
- * Desktop landing (>= 821px) and Login logic remain untouched.
+ * Full-bleed native-app splash loader (GoTyme / JoyRide style) in vibrant SPX Express orange.
  */
-export default function MobileAppLanding({ visible, onSignIn, onContact }) {
-  const [slideIdx, setSlideIdx] = useState(0);
-  const [dragLiftPx, setDragLiftPx] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
-  const [launching, setLaunching] = useState(false);
+function MobileSplashLoader({ progress, exiting }) {
+  return (
+    <div
+      aria-label="Loading LogiSync"
+      className={`fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full flex-col justify-between overflow-hidden bg-gradient-to-b from-[#f55427] via-[#ee4d2d] to-[#d93b1a] px-6 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-white transition-all duration-400 ease-out ${
+        exiting ? "pointer-events-none scale-[1.03] opacity-0" : "scale-100 opacity-100"
+      }`}
+    >
+      {/* Subtle concentric glow rings */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
+      >
+        <div className="h-[240px] w-[240px] rounded-full border border-white/[0.12]" />
+        <div className="absolute h-[360px] w-[360px] rounded-full border border-white/[0.08]" />
+        <div className="absolute h-[500px] w-[500px] rounded-full border border-white/[0.05]" />
+        <div className="absolute h-[260px] w-[260px] rounded-full bg-amber-300/15 blur-3xl" />
+      </div>
 
-  const gestureRef = useRef({
+      {/* Top spacer */}
+      <div className="relative z-10 h-4" />
+
+      {/* Center iconic brand lockup */}
+      <div className="relative z-10 flex flex-col items-center text-center">
+        <img
+          src={SPX_LOGO_DATA_URL}
+          alt="SPX Express"
+          draggable={false}
+          className="h-14 w-auto object-contain brightness-0 invert drop-shadow-[0_10px_24px_rgba(110,20,4,0.25)]"
+        />
+        <span className="mt-3 text-[26px] font-black tracking-tight text-white leading-none">
+          LogiSync
+        </span>
+        <span className="mt-1.5 text-[10.5px] font-bold uppercase tracking-[0.22em] text-white/80">
+          Verify &amp; Deliver
+        </span>
+
+        {/* Minimal slim white loading bar */}
+        <div className="mt-7 h-1 w-28 overflow-hidden rounded-full bg-white/25">
+          <div
+            className="h-full rounded-full bg-white transition-[width] duration-100 ease-out"
+            style={{ width: `${Math.max(8, progress)}%` }}
+          />
+        </div>
+      </div>
+
+      {/* GoTyme-inspired clean bottom hub & institution attribution */}
+      <div className="relative z-10 flex flex-col items-center text-center">
+        <div className="flex items-center gap-3 text-[11px] font-extrabold tracking-[0.14em] uppercase text-white/95">
+          <span>SPX Express</span>
+          <span className="h-3.5 w-px bg-white/40" aria-hidden="true" />
+          <span>Trece Martires Hub</span>
+        </div>
+        <p className="mt-2 max-w-[270px] text-[10.5px] leading-relaxed font-medium text-white/75">
+          Parcel Security Support &amp; Delivery Coordination System · Cavite State University
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Non-scrollable (100dvh) mobile landing screen for LogiSync × SPX Express.
+ * - Plays a clean SPX orange splash loading screen on initial mobile launch.
+ * - Full-bleed swipeable real SPX logistics photo carousel with text underneath.
+ * - Horizontal Slide-to-Start ("Let's Get Started") pill directly opening Login.jsx.
+ * - Desktop landing (>= 821px) and Login logic remain 100% untouched.
+ */
+export default function MobileAppLanding({ visible, onSignIn }) {
+  const [splashProgress, setSplashProgress] = useState(0);
+  const [splashExiting, setSplashExiting] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
+
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [knobX, setKnobX] = useState(0);
+  const [sliding, setSliding] = useState(false);
+  const [completed, setCompleted] = useState(false);
+
+  const trackRef = useRef(null);
+  const swipeStartRef = useRef({ x: null, y: null });
+  const sliderRef = useRef({
     active: false,
-    axis: null, // 'x' | 'y' | null
-    startX: 0,
-    startY: 0,
-    lastLift: 0,
-    captured: false,
+    startClientX: 0,
+    maxTravel: 0,
+    moved: false,
+    lastX: 0,
   });
 
+  // Short native splash loading animation (~1.1s total)
   useEffect(() => {
-    if (!visible || launching) return;
+    if (!visible) return;
+    let rafId;
+    let exitTimer;
+    let doneTimer;
+    const start = performance.now();
+
+    const step = (now) => {
+      const pct = Math.min(100, Math.round(((now - start) / SPLASH_DURATION_MS) * 100));
+      setSplashProgress(pct);
+      if (pct < 100) {
+        rafId = requestAnimationFrame(step);
+      } else {
+        setSplashExiting(true);
+        doneTimer = setTimeout(() => setSplashDone(true), 360);
+      }
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(exitTimer);
+      clearTimeout(doneTimer);
+    };
+  }, [visible]);
+
+  // Auto-advance photo carousel once splash finishes
+  useEffect(() => {
+    if (!visible || !splashDone || completed) return;
     const timer = setInterval(() => {
       setSlideIdx((prev) => (prev + 1) % MOBILE_SLIDES.length);
     }, 4500);
     return () => clearInterval(timer);
-  }, [visible, launching]);
+  }, [visible, splashDone, completed]);
 
   const active = MOBILE_SLIDES[slideIdx] || MOBILE_SLIDES[0];
 
-  const triggerSwipeSignIn = () => {
-    if (launching) return;
-    setLaunching(true);
-    setDragLiftPx(MAX_DRAG_LIFT_PX);
-    onSignIn?.();
+  // Horizontal swipe across the photo / text area switches slides
+  const handleStageTouchStart = (e) => {
+    const t = e.touches?.[0];
+    if (!t) return;
+    swipeStartRef.current = { x: t.clientX, y: t.clientY };
   };
 
-  // Horizontal swipe on hero changes highlight slide
-  const heroTouchX = useRef(null);
-  const handleHeroTouchStart = (e) => {
-    heroTouchX.current = e.touches?.[0]?.clientX ?? null;
-  };
-  const handleHeroTouchEnd = (e) => {
-    if (heroTouchX.current === null) return;
-    const endX = e.changedTouches?.[0]?.clientX ?? heroTouchX.current;
-    const dx = endX - heroTouchX.current;
-    heroTouchX.current = null;
-    if (Math.abs(dx) < 36) return;
+  const handleStageTouchEnd = (e) => {
+    const startX = swipeStartRef.current.x;
+    const startY = swipeStartRef.current.y;
+    swipeStartRef.current = { x: null, y: null };
+    if (startX === null) return;
+    const t = e.changedTouches?.[0];
+    if (!t) return;
+    const dx = t.clientX - startX;
+    const dy = t.clientY - startY;
+    if (Math.abs(dx) < 36 || Math.abs(dx) < Math.abs(dy)) return;
     setSlideIdx((prev) =>
       dx < 0 ? (prev + 1) % MOBILE_SLIDES.length : (prev - 1 + MOBILE_SLIDES.length) % MOBILE_SLIDES.length
     );
   };
 
-  // Sheet gesture: drag UP to launch Sign In directly; swipe LEFT/RIGHT to change slides
-  const handleSheetPointerDown = (e) => {
-    if (launching) return;
-    if (e.target.closest("button[data-no-drag]")) return;
+  const getMaxTravel = () => {
+    const w = trackRef.current?.clientWidth || 300;
+    return Math.max(80, w - KNOB_SIZE - TRACK_PAD * 2);
+  };
+
+  const finishSlideToSignIn = () => {
+    if (completed) return;
+    const maxTravel = getMaxTravel();
+    setCompleted(true);
+    setSliding(false);
+    setKnobX(maxTravel);
+    setTimeout(() => onSignIn?.(), 220);
+  };
+
+  // Interactive Slide-to-Start pointer handlers (works with touch drag, mouse drag, OR simple tap)
+  const handleTrackPointerDown = (e) => {
+    if (completed) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
-
-    gestureRef.current = {
+    const maxTravel = getMaxTravel();
+    sliderRef.current = {
       active: true,
-      axis: null,
-      startX: e.clientX,
-      startY: e.clientY,
-      lastLift: 0,
-      captured: false,
+      startClientX: e.clientX,
+      maxTravel,
+      moved: false,
+      lastX: 0,
     };
+    setSliding(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
   };
 
-  const handleSheetPointerMove = (e) => {
-    const g = gestureRef.current;
-    if (!g.active || launching) return;
-
-    const dx = e.clientX - g.startX;
-    const dy = e.clientY - g.startY;
-
-    if (!g.axis) {
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
-      g.axis = Math.abs(dy) >= Math.abs(dx) ? "y" : "x";
-      if (g.axis === "y" && !g.captured) {
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-          g.captured = true;
-        } catch {}
-        setIsDragging(true);
-      }
-    }
-
-    if (g.axis === "y") {
-      // Smooth upward follow with gentle resistance if pulled slightly down
-      const lift = dy < 0 ? Math.min(MAX_DRAG_LIFT_PX, -dy * 0.92) : Math.max(-14, -dy * 0.18);
-      g.lastLift = lift;
-      setDragLiftPx(lift);
-    }
+  const handleTrackPointerMove = (e) => {
+    const s = sliderRef.current;
+    if (!s.active || completed) return;
+    const dx = e.clientX - s.startClientX;
+    if (Math.abs(dx) > 6) s.moved = true;
+    const nextX = Math.max(0, Math.min(s.maxTravel, dx));
+    s.lastX = nextX;
+    setKnobX(nextX);
   };
 
-  const handleSheetPointerUp = (e) => {
-    const g = gestureRef.current;
-    if (!g.active) return;
-    g.active = false;
-    setIsDragging(false);
+  const handleTrackPointerUp = (e) => {
+    const s = sliderRef.current;
+    if (!s.active) return;
+    s.active = false;
+    setSliding(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
 
-    if (g.captured) {
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {}
-      g.captured = false;
-    }
-
-    if (g.axis === "x") {
-      const dx = e.clientX - g.startX;
-      if (Math.abs(dx) >= 36) {
-        setSlideIdx((prev) =>
-          dx < 0 ? (prev + 1) % MOBILE_SLIDES.length : (prev - 1 + MOBILE_SLIDES.length) % MOBILE_SLIDES.length
-        );
-      }
-      setDragLiftPx(0);
+    // Tap anywhere on the pill OR slide past 58% -> smoothly launch Login
+    if (!s.moved || s.lastX >= s.maxTravel * 0.58) {
+      finishSlideToSignIn();
       return;
     }
 
-    if (g.axis === "y" && g.lastLift >= SIGN_IN_TRIGGER_PX) {
-      triggerSwipeSignIn();
-      return;
-    }
-
-    setDragLiftPx(0);
+    // Otherwise spring smoothly back to start
+    setKnobX(0);
   };
 
-  const liftProgress = Math.max(0, Math.min(1, dragLiftPx / MAX_DRAG_LIFT_PX));
+  const maxTravelNow = getMaxTravel();
+  const slideRatio = maxTravelNow > 0 ? Math.max(0, Math.min(1, knobX / maxTravelNow)) : 0;
 
   return (
     <div
-      className={`relative flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden bg-[#f1481e] text-slate-900 select-none transition-opacity duration-300 ${
+      className={`relative flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden bg-[#0c0d10] text-white select-none transition-opacity duration-300 ${
         visible ? "visible opacity-100" : "pointer-events-none invisible opacity-0"
       }`}
     >
-      {/* TOP BRAND HERO STAGE — SPX Express vibrant orange + Packsy concentric rings + Grab 3D courier */}
+      {/* 1. MOBILE APP SPLASH LOADING PAGE */}
+      {!splashDone && (
+        <MobileSplashLoader progress={splashProgress} exiting={splashExiting} />
+      )}
+
+      {/* 2. FULL-BLEED REAL SPX LOGISTICS PHOTO CAROUSEL (Top ~66% of screen) */}
       <div
-        onTouchStart={handleHeroTouchStart}
-        onTouchEnd={handleHeroTouchEnd}
-        className="relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden bg-gradient-to-b from-[#f1481e] via-[#ee461c] to-[#db3b16] px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-5"
+        onTouchStart={handleStageTouchStart}
+        onTouchEnd={handleStageTouchEnd}
+        className="relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden"
       >
-        {/* Packsy-inspired subtle concentric radar rings */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
-        >
-          <div className="h-[230px] w-[230px] rounded-full border border-white/[0.14]" />
-          <div className="absolute h-[330px] w-[330px] rounded-full border border-white/[0.10]" />
-          <div className="absolute h-[440px] w-[440px] rounded-full border border-white/[0.07]" />
-          <div className="absolute h-[560px] w-[560px] rounded-full border border-white/[0.04]" />
-          <div className="absolute h-[280px] w-[280px] rounded-full bg-amber-300/15 blur-3xl" />
+        {/* Stacked crossfading real SPX desktop landing photos */}
+        <div className="absolute inset-x-0 top-0 h-[68dvh] overflow-hidden bg-[#14161b]">
+          {MOBILE_SLIDES.map((slide, idx) => {
+            const isCurrent = idx === slideIdx;
+            return (
+              <img
+                key={slide.id}
+                src={slide.image}
+                alt={`${slide.headlineTop} ${slide.headlineBottom}`}
+                draggable={false}
+                className={`absolute inset-0 h-full w-full object-cover ${slide.imagePosition} transition-all duration-700 ease-out ${
+                  isCurrent ? "scale-100 opacity-100" : "scale-105 opacity-0"
+                }`}
+              />
+            );
+          })}
+
+          {/* Subtle top vignette for crisp white brand lockup */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/65 via-black/25 to-transparent"
+          />
+
+          {/* Seamless bottom dark fade blending photo straight into the sleek lower copy */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#0c0d10] via-[#0c0d10]/80 to-transparent"
+          />
         </div>
 
-        {/* Clean Centered Brand Header (single Help button kept at the bottom) */}
-        <header className="relative z-10 flex items-center justify-center pt-1.5">
+        {/* Minimal top SPX × LogiSync branding over photo */}
+        <header className="relative z-10 flex items-center justify-between px-5 pt-[max(1.1rem,env(safe-area-inset-top))]">
           <div className="flex items-center gap-2">
             <img
               src={SPX_LOGO_DATA_URL}
               alt="SPX Express"
               draggable={false}
-              className="h-5 w-auto object-contain brightness-0 invert"
+              className="h-5 w-auto object-contain brightness-0 invert drop-shadow"
             />
-            <span className="h-3.5 w-px bg-white/35" aria-hidden="true" />
+            <span className="h-3.5 w-px bg-white/40" aria-hidden="true" />
             <div className="leading-none">
-              <span className="block text-[13.5px] font-black tracking-tight text-white">
+              <span className="block text-[13.5px] font-black tracking-tight text-white drop-shadow-sm">
                 LogiSync
               </span>
-              <span className="mt-0.5 block text-[8.5px] font-bold uppercase tracking-[0.13em] text-white/85">
+              <span className="mt-0.5 block text-[8.5px] font-bold uppercase tracking-[0.14em] text-white/85">
                 Trece Martires Hub
               </span>
             </div>
           </div>
+
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/35 px-2.5 py-1 text-[10px] font-bold text-white/90 backdrop-blur-md">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            <span>SPX Hub</span>
+          </span>
         </header>
 
-        {/* 3D SPX Express Courier Centerpiece + Floating Micro Status Chips */}
-        <div
-          className="relative z-10 flex min-h-0 flex-1 items-center justify-center py-2"
-          style={{
-            transform: `scale(${1 - liftProgress * 0.06}) translateY(${-liftProgress * 12}px)`,
-            opacity: 1 - liftProgress * 0.45,
-            transition: isDragging
-              ? "none"
-              : "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease",
-          }}
+        {/* 3. SLEEK COMPACT LOWER COPY + SLIDE-TO-START PILL (Zero bloated white box, zero Help/Contact CTA) */}
+        <section
+          aria-label="Welcome to LogiSync"
+          className="relative z-20 mt-auto px-6 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
         >
-          <div className="relative flex h-full max-h-[290px] w-full max-w-[300px] items-center justify-center">
-            <img
-              src={spxMobileHero}
-              alt="SPX Express verified courier delivery"
-              draggable={false}
-              className="h-full max-h-[270px] w-auto max-w-full object-contain drop-shadow-[0_18px_28px_rgba(120,24,6,0.28)]"
+          {/* Left-aligned carousel indicators (Pic 4 style) */}
+          <div
+            className="mb-3.5 flex items-center gap-1.5"
+            role="tablist"
+            aria-label="Feature slides"
+          >
+            {MOBILE_SLIDES.map((s, idx) => {
+              const isCurrent = idx === slideIdx;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isCurrent}
+                  aria-label={`Slide ${idx + 1}`}
+                  onClick={() => setSlideIdx(idx)}
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    isCurrent ? "w-6 bg-[#ee4d2d]" : "w-1.5 bg-white/35 hover:bg-white/60"
+                  }`}
+                />
+              );
+            })}
+          </div>
+
+          {/* Crisp 2-line editorial headline + concise subtitle underneath the photo */}
+          <h1 className="text-[28px] max-[370px]:text-[24px] font-extrabold leading-[1.12] tracking-tight text-white">
+            <span className="block">{active.headlineTop}</span>
+            <span className="block text-white">{active.headlineBottom}</span>
+          </h1>
+          <p className="mt-2.5 max-w-[300px] min-h-[38px] text-[12.5px] font-medium leading-[1.45] text-white/65">
+            {active.subtitle}
+          </p>
+
+          {/* Horizontal Slide-to-Start ("Let's Get Started") Pill */}
+          <div
+            ref={trackRef}
+            role="button"
+            tabIndex={0}
+            aria-label="Slide or tap to get started"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                finishSlideToSignIn();
+              }
+            }}
+            onPointerDown={handleTrackPointerDown}
+            onPointerMove={handleTrackPointerMove}
+            onPointerUp={handleTrackPointerUp}
+            onPointerCancel={handleTrackPointerUp}
+            className="relative mt-6 flex h-[58px] w-full cursor-pointer items-center overflow-hidden rounded-full border border-white/15 bg-white/[0.10] p-1.5 backdrop-blur-md touch-none"
+          >
+            {/* Dynamic orange fill behind sliding knob */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 rounded-full bg-[#ee4d2d]/30"
               style={{
-                WebkitMaskImage:
-                  "radial-gradient(closest-side, rgba(0,0,0,1) 74%, rgba(0,0,0,0) 100%)",
-                maskImage:
-                  "radial-gradient(closest-side, rgba(0,0,0,1) 74%, rgba(0,0,0,0) 100%)",
+                width: `${knobX + KNOB_SIZE + TRACK_PAD * 2}px`,
+                opacity: slideRatio > 0.02 ? 1 : 0,
+                transition: sliding ? "none" : "width 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease",
               }}
             />
 
-            {/* Top-left floating pill chip */}
-            <div className="pointer-events-none absolute top-2 left-0 flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[10.5px] font-extrabold text-slate-800 shadow-lg shadow-orange-950/15 backdrop-blur-sm transition-all duration-300">
-              <span
-                className={`flex h-4 w-4 items-center justify-center rounded-full ${
-                  active.badgeLeft.tone === "emerald"
-                    ? "bg-emerald-500 text-white"
-                    : "bg-[#ee4d2d] text-white"
-                }`}
-              >
-                <Icon name={active.badgeLeft.icon} className="text-[9px]" />
-              </span>
-              <span>{active.badgeLeft.label}</span>
+            {/* Centered CTA label */}
+            <span
+              className="pointer-events-none absolute inset-0 flex items-center justify-center pl-4 text-[14px] font-bold tracking-wide text-white/95"
+              style={{
+                opacity: Math.max(0, 1 - slideRatio * 1.35),
+                transition: sliding ? "none" : "opacity 200ms ease",
+              }}
+            >
+              Let&apos;s Get Started
+            </span>
+
+            {/* Right subtle chevrons (>>>) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute right-5 flex items-center text-white/40"
+              style={{
+                opacity: Math.max(0, 1 - slideRatio * 1.6),
+                transition: sliding ? "none" : "opacity 200ms ease",
+              }}
+            >
+              <Icon name="chevron-right" className="text-[12px] opacity-45" />
+              <Icon name="chevron-right" className="-ml-1 text-[12px] opacity-70" />
+              <Icon name="chevron-right" className="-ml-1 text-[12px] opacity-100" />
             </div>
 
-            {/* Bottom-right floating pill chip */}
-            <div className="pointer-events-none absolute right-0 bottom-2 flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[10.5px] font-extrabold text-slate-800 shadow-lg shadow-orange-950/15 backdrop-blur-sm transition-all duration-300">
-              <span
-                className={`flex h-4 w-4 items-center justify-center rounded-full ${
-                  active.badgeRight.tone === "emerald"
-                    ? "bg-emerald-500 text-white"
-                    : "bg-[#ee4d2d] text-white"
-                }`}
-              >
-                <Icon name={active.badgeRight.icon} className="text-[9px]" />
-              </span>
-              <span>{active.badgeRight.label}</span>
+            {/* Draggable SPX orange circular thumb knob */}
+            <div
+              className="relative z-10 flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full bg-[#ee4d2d] text-white shadow-[0_6px_18px_rgba(238,77,45,0.48)]"
+              style={{
+                transform: `translateX(${knobX}px)`,
+                transition: sliding ? "none" : "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+              }}
+            >
+              <Icon name={completed ? "check" : "package"} className="text-[20px]" />
             </div>
           </div>
-        </div>
+        </section>
       </div>
-
-      {/* BOTTOM CURVED WHITE ACTION SHEET (Swipe/drag up to Sign In directly — no text hint) */}
-      <section
-        aria-label="Welcome to LogiSync"
-        onPointerDown={handleSheetPointerDown}
-        onPointerMove={handleSheetPointerMove}
-        onPointerUp={handleSheetPointerUp}
-        onPointerCancel={handleSheetPointerUp}
-        className="relative z-20 -mt-5 -mb-[160px] shrink-0 rounded-t-[32px] bg-white px-6 pt-3.5 pb-[calc(max(1.25rem,env(safe-area-inset-bottom))+160px)] shadow-[0_-14px_36px_rgba(124,25,6,0.22)] touch-none"
-        style={{
-          transform: `translateY(${-dragLiftPx}px)`,
-          transition: isDragging
-            ? "none"
-            : "transform 340ms cubic-bezier(0.22, 1, 0.36, 1)",
-        }}
-      >
-        {/* Minimalist pill handle (no text label) */}
-        <div
-          aria-hidden="true"
-          className={`mx-auto mb-4 h-1 w-10 rounded-full transition-colors duration-200 ${
-            dragLiftPx > 12 ? "bg-[#ee4d2d]/60" : "bg-slate-200"
-          }`}
-        />
-
-        {/* Dynamic Onboarding Copy */}
-        <div className="text-center">
-          <h1 className="text-[22px] font-black leading-[1.14] tracking-tight text-slate-900">
-            <span className="block">{active.headlineTop}</span>
-            <span className="text-[#ee4d2d]">{active.headlineAccent}</span>
-          </h1>
-          <p className="mx-auto mt-2 max-w-[295px] min-h-[36px] text-[12px] font-medium leading-[1.45] text-slate-500">
-            {active.subtitle}
-          </p>
-        </div>
-
-        {/* Interactive Slide Dots */}
-        <div
-          className="mt-3 mb-4 flex items-center justify-center gap-1.5"
-          role="tablist"
-          aria-label="Feature highlights"
-        >
-          {MOBILE_SLIDES.map((s, idx) => {
-            const isCurrent = idx === slideIdx;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                data-no-drag="true"
-                role="tab"
-                aria-selected={isCurrent}
-                aria-label={`Highlight ${idx + 1}`}
-                onClick={() => setSlideIdx(idx)}
-                className={`h-1.5 rounded-full transition-all duration-300 ${
-                  isCurrent ? "w-6 bg-[#ee4d2d]" : "w-1.5 bg-slate-200 hover:bg-slate-300"
-                }`}
-              />
-            );
-          })}
-        </div>
-
-        {/* Thumb-Zone CTA Stack (single Help CTA) */}
-        <div className="space-y-2">
-          <button
-            type="button"
-            data-no-drag="true"
-            onClick={onSignIn}
-            className="flex h-[46px] w-full items-center justify-center gap-2 rounded-full bg-[#ee4d2d] px-6 text-[14px] font-extrabold text-white shadow-[0_10px_24px_rgba(238,77,45,0.32)] transition active:scale-[0.985] hover:bg-[#d94122]"
-          >
-            <span>Sign In</span>
-            <Icon name="arrow-right" className="text-[13px]" />
-          </button>
-
-          <button
-            type="button"
-            data-no-drag="true"
-            onClick={onContact}
-            className="flex h-[42px] w-full items-center justify-center gap-2 rounded-full border border-orange-100 bg-[#fff4ef] px-6 text-[12.5px] font-bold text-[#d9482b] transition active:scale-[0.985] hover:bg-[#ffe8de]"
-          >
-            <Icon name="headset" className="text-[12px]" />
-            <span>Need Help? Contact Hub</span>
-          </button>
-        </div>
-
-        {/* Subtle SPX Express Footer Attribution */}
-        <div className="mt-3.5 flex items-center justify-center gap-1.5 text-[10px] font-semibold text-slate-400">
-          <span>Developed for</span>
-          <img
-            src={SPX_LOGO_DATA_URL}
-            alt="SPX Express"
-            draggable={false}
-            className="h-3 w-auto object-contain opacity-90"
-          />
-          <span>· Verify &amp; Deliver</span>
-        </div>
-      </section>
     </div>
   );
 }
