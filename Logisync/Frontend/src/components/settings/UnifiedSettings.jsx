@@ -697,9 +697,6 @@ export default function UnifiedSettings() {
               <div className="flex items-center justify-between gap-4 py-2 max-[600px]:flex-wrap">
                 <span className="text-[14px] font-medium text-[#475569] dark:text-[#b8b0a8]">Password</span>
                 <div className="flex items-center gap-3">
-                  <span className="tracking-widest text-[14px] font-bold text-[#1e293b] dark:text-[#f1eeeb]">
-                    ••••••••••••
-                  </span>
                   <button
                     type="button"
                     onClick={() => setPasswordOpen((v) => !v)}
