@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import Topbar from "../../components/Topbar.jsx";
-import { btnGhost, btnPrimary, panel } from "../../components/styles.js";
+import { panel } from "../../components/styles.js";
 import { getRole } from "../../api.js";
 import Icon from "../../components/Icon.jsx";
 
@@ -31,10 +30,7 @@ export default function HelpPage() {
   return (
     <>
       <Topbar title="FAQs" subtitle="Quick answers and guides for common questions." />
-      <div
-        id="faq"
-        className="grid w-full grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]"
-      >
+      <div id="faq" className="w-full">
         <section className={`${panel} flex w-full flex-col p-5 sm:p-6`}>
           <div className="mb-3 border-b border-[#edf0f4] pb-3.5 dark:border-night-line">
             <h2 className="text-[17px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
@@ -70,32 +66,6 @@ export default function HelpPage() {
             ))}
           </div>
         </section>
-
-        <aside className="flex flex-col">
-          <section className={`${panel} flex flex-1 flex-col justify-center p-6 text-center`}>
-            <div>
-              <span className="mx-auto mb-3.5 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-soft text-brand dark:bg-night-line">
-                <Icon name="headset" className="text-[20px]" />
-              </span>
-              <h3 className="mb-1.5 text-[16px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
-                Still need help?
-              </h3>
-              <p className="mb-5 text-[13.5px] leading-relaxed text-[#64748b] dark:text-[#9c948c]">
-                Message your coordinator directly or contact hub support for assistance.
-              </p>
-            </div>
-            <div className="flex flex-col gap-2.5">
-              <Link to={`/${role}/messages`} className={`${btnPrimary} w-full justify-center`}>
-                <Icon name="message-circle" className="mr-1.5" />
-                Open Messages
-              </Link>
-              <Link to={`/${role}/contact`} className={`${btnGhost} w-full justify-center`}>
-                <Icon name="mail" className="mr-1.5" />
-                Contact Support
-              </Link>
-            </div>
-          </section>
-        </aside>
       </div>
     </>
   );
