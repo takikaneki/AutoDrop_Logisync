@@ -33,8 +33,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
-      icon: "/images/spx-logo.svg",
-      badge: "/images/spx-logo.svg",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
       tag,
       renotify: false,
       data: {

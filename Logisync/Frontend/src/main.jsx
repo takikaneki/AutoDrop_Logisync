@@ -19,6 +19,19 @@ if (typeof window !== "undefined") {
   }
 }
 
+// Register existing Web Push & PWA Service Worker silently without requesting notification permission
+if (
+  typeof window !== "undefined" &&
+  window.isSecureContext &&
+  "serviceWorker" in navigator
+) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+      /* non-fatal: push settings UI handles unsupported or blocked SW states */
+    });
+  });
+}
+
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <BrowserRouter>
