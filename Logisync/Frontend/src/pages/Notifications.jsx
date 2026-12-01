@@ -141,7 +141,7 @@ export default function Notifications() {
 
       {showCachedNotice && <CachedDataNotice updatedAt={syncState.lastSyncedAt} />}
 
-      <section className={`${panel} min-[821px]:min-h-[calc(100dvh-210px)] max-[820px]:min-h-[260px] max-[820px]:max-h-[calc(100dvh-220px)] overflow-y-auto`}>
+      <section className={`${panel} min-[821px]:h-[calc(100dvh-195px)] min-[821px]:min-h-[480px] max-[820px]:min-h-[260px] max-[820px]:max-h-[calc(100dvh-220px)] overflow-y-auto`}>
         {loading ? (
           <NotificationListSkeleton count={6} />
         ) : offlineEmpty ? (

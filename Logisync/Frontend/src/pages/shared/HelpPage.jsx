@@ -31,7 +31,7 @@ export default function HelpPage() {
     <>
       <Topbar title="FAQs" subtitle="Quick answers and guides for common questions." />
       <div id="faq" className="w-full">
-        <section className={`${panel} flex w-full flex-col p-5 sm:p-6`}>
+        <section className={`${panel} flex w-full flex-col p-5 sm:p-6 min-[821px]:h-[calc(100dvh-116px)] min-[821px]:min-h-[500px] min-[821px]:overflow-y-auto`}>
           <div className="mb-3 border-b border-[#edf0f4] pb-3.5 dark:border-night-line">
             <h2 className="text-[17px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
               Frequently asked questions

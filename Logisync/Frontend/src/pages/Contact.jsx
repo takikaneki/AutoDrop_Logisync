@@ -10,7 +10,7 @@ export default function Contact() {
     <>
       <Topbar title="Contact Us" subtitle="Reach the LogiSync team." />
       <div className="mx-auto w-full max-w-5xl">
-        <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white text-slate-900 shadow-sm dark:border-night-line dark:bg-night-panel dark:text-[#f1eeeb]">
+        <section className="flex flex-col justify-center overflow-hidden rounded-3xl border border-slate-200/80 bg-white text-slate-900 shadow-sm min-[821px]:min-h-[calc(100dvh-116px)] dark:border-night-line dark:bg-night-panel dark:text-[#f1eeeb]">
           <ContactUsContent
             supportDark
             initialName={profile?.name || ""}
