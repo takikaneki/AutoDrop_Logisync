@@ -225,8 +225,8 @@ export default function RiderParcels() {
           title={reportOpen ? "Hide Report" : "Generate Report"}
           className={`flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95 ${
             reportOpen
-              ? "border-brand/40 bg-orange-50 text-brand dark:border-brand/40 dark:bg-brand/15 dark:text-[#fb923c]"
-              : "border-slate-200/90 bg-white text-slate-600 shadow-xs hover:border-brand/40 hover:text-brand dark:border-night-line dark:bg-night-panel dark:text-[#d1c9c2]"
+              ? "border-brand bg-brand text-white shadow-xs"
+              : "border-brand/30 bg-[#fff5ee] text-brand shadow-xs hover:bg-brand hover:text-white dark:border-brand/40 dark:bg-brand/15 dark:text-[#fb923c]"
           }`}
         >
           <Icon name={reportOpen ? "x" : "file-text"} className="text-[16px]" />

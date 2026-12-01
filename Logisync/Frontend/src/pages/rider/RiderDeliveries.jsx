@@ -991,7 +991,7 @@ export default function RiderDeliveries() {
               to="/rider/parcels?report=1"
               aria-label="Generate Report"
               title="Generate Report"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 shadow-xs transition hover:border-brand/40 hover:text-brand dark:border-night-line dark:bg-night-panel dark:text-[#d1c9c2]"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-brand/30 bg-[#fff5ee] text-brand shadow-xs transition hover:bg-brand hover:text-white dark:border-brand/40 dark:bg-brand/15 dark:text-[#fb923c]"
             >
               <Icon name="file-text" className="text-[16px]" />
             </Link>
