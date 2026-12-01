@@ -60,11 +60,6 @@ export default function CoordinatorRthSection() {
               <Icon name="undo-2" className="mr-2 text-[#dc2626] dark:text-[#ff7b7b]" />
               Return to Hub (RTH) Physical Verification
             </h2>
-            {data.counts.pending > 0 && (
-              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-                {data.counts.pending} Awaiting Hub Arrival
-              </span>
-            )}
           </div>
           <p className="mt-1 text-[13px] text-[#64748b] dark:text-[#9c948c]">
             Monitor rider returns in transit and verify physical arrival at the hub using the Unified QR Scanner.
