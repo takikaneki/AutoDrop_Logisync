@@ -987,8 +987,13 @@ export default function RiderDeliveries() {
       <Topbar title="Deliveries" subtitle={copy.subtitle}>
         <div className="flex items-center gap-2 flex-wrap">
           {stage !== STAGE.TO_DELIVER ? (
-            <Link to="/rider/parcels?report=1" className={btnGhost}>
-              <Icon name="file-text" /> Generate Report
+            <Link
+              to="/rider/parcels?report=1"
+              aria-label="Generate Report"
+              title="Generate Report"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 shadow-xs transition hover:border-brand/40 hover:text-brand dark:border-night-line dark:bg-night-panel dark:text-[#d1c9c2]"
+            >
+              <Icon name="file-text" className="text-[16px]" />
             </Link>
           ) : (
             <Link to="/rider/scan" className={btnPrimary}>

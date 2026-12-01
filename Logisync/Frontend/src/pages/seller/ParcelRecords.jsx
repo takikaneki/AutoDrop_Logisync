@@ -161,41 +161,13 @@ export default function ParcelRecords() {
       <div
         role="tablist"
         aria-label="Filter parcels by status"
-        className={`sticky top-14 z-30 -mx-3.5 -mt-3.5 mb-3 max-[380px]:-mx-2.5 grid grid-cols-4 border-b border-slate-200/90 bg-white/95 backdrop-blur-md min-[821px]:hidden dark:border-night-line dark:bg-night-panel/95 ${reportOpen ? "print:hidden" : ""}`}
+        className={`sticky top-14 z-30 -mx-3.5 -mt-3.5 mb-3 max-[380px]:-mx-2.5 grid grid-cols-4 border-b border-[#d63e20] bg-[#ee4d2d] shadow-xs min-[821px]:hidden ${reportOpen ? "print:hidden" : ""}`}
       >
         {[
-          {
-            key: "NEEDS_VIDEO",
-            label: "Needs Video",
-            activeText: "text-[#c84227] dark:text-[#fb923c]",
-            activeBar: "bg-[#c84227]",
-            activeBadge: "bg-[#ffedd5] text-[#c2410c] dark:bg-orange-500/20 dark:text-[#fb923c]",
-            filter: FILTERS[0],
-          },
-          {
-            key: "UNDER_VERIFICATION",
-            label: "Under Verif.",
-            activeText: "text-[#ca8a04] dark:text-[#facc15]",
-            activeBar: "bg-[#facc15]",
-            activeBadge: "bg-[#fef9c3] text-[#a16207] dark:bg-yellow-500/20 dark:text-[#facc15]",
-            filter: FILTERS[1],
-          },
-          {
-            key: "VERIFIED",
-            label: "Verified",
-            activeText: "text-[#16a34a] dark:text-[#4ade80]",
-            activeBar: "bg-[#16a34a]",
-            activeBadge: "bg-[#dcfce7] text-[#15803d] dark:bg-green-500/20 dark:text-[#4ade80]",
-            filter: FILTERS[2],
-          },
-          {
-            key: "RETURN_TO_HUB",
-            label: "Return / Failed",
-            activeText: "text-[#dc2626] dark:text-[#f87171]",
-            activeBar: "bg-[#dc2626]",
-            activeBadge: "bg-[#fee2e2] text-[#dc2626] dark:bg-red-500/20 dark:text-[#f87171]",
-            filter: FILTERS[3],
-          },
+          { key: "NEEDS_VIDEO", label: "Needs Video", filter: FILTERS[0] },
+          { key: "UNDER_VERIFICATION", label: "Under Verif.", filter: FILTERS[1] },
+          { key: "VERIFIED", label: "Verified", filter: FILTERS[2] },
+          { key: "RETURN_TO_HUB", label: "Return / Failed", filter: FILTERS[3] },
         ].map((tab) => {
           const active = status === tab.key;
           const cnt = countOf(tab.filter);
@@ -206,20 +178,22 @@ export default function ParcelRecords() {
               role="tab"
               aria-selected={active}
               onClick={() => toggle(tab.key)}
-              className={`relative flex items-center justify-center gap-1 px-1 py-2.5 text-[11px] max-[360px]:text-[10px] leading-[1.15] transition ${tab.activeText} ${
-                active ? "font-extrabold" : "font-bold opacity-85 hover:opacity-100"
+              className={`relative flex items-center justify-center gap-1 px-1 py-2.5 text-[11px] max-[360px]:text-[10px] leading-[1.15] transition ${
+                active ? "font-extrabold text-white" : "font-bold text-white/80 hover:text-white"
               }`}
             >
               <span className="whitespace-normal break-words text-center">{tab.label}</span>
               <span
-                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${tab.activeBadge}`}
+                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                  active ? "bg-white/25 text-white" : "bg-white/15 text-white/90"
+                }`}
               >
                 {loading ? "…" : cnt}
               </span>
               {active && (
                 <span
                   aria-hidden="true"
-                  className={`absolute inset-x-2 bottom-0 h-[2.5px] rounded-full ${tab.activeBar}`}
+                  className="absolute inset-x-2 bottom-0 h-[2.5px] rounded-full bg-white"
                 />
               )}
             </button>
@@ -228,7 +202,7 @@ export default function ParcelRecords() {
       </div>
 
       {/* MOBILE ACTION BAR (below filter tabs, above records container) */}
-      <div className="mb-3 flex items-center justify-between gap-2 min-[821px]:hidden print:hidden">
+      <div className="mb-2.5 flex items-center justify-between gap-2 min-[821px]:hidden print:hidden">
         {status !== "ALL" ? (
           <button
             type="button"
@@ -245,14 +219,15 @@ export default function ParcelRecords() {
           type="button"
           onClick={toggleReport}
           aria-expanded={reportOpen}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[12.5px] font-bold transition active:scale-95 ${
+          aria-label={reportOpen ? "Hide Report" : "Generate Report"}
+          title={reportOpen ? "Hide Report" : "Generate Report"}
+          className={`flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95 ${
             reportOpen
-              ? "border border-slate-200 bg-white text-slate-600 dark:border-night-line dark:bg-night-panel dark:text-[#d1c9c2]"
-              : "bg-brand text-white shadow-xs hover:bg-brand-dark"
+              ? "border-brand/40 bg-orange-50 text-brand dark:border-brand/40 dark:bg-brand/15 dark:text-[#fb923c]"
+              : "border-slate-200/90 bg-white text-slate-600 shadow-xs hover:border-brand/40 hover:text-brand dark:border-night-line dark:bg-night-panel dark:text-[#d1c9c2]"
           }`}
         >
-          <Icon name={reportOpen ? "x" : "file-text"} className="text-[13px]" />
-          <span>{reportOpen ? "Hide Report" : "Generate Report"}</span>
+          <Icon name={reportOpen ? "x" : "file-text"} className="text-[16px]" />
         </button>
       </div>
 

@@ -58,7 +58,7 @@ export default function DeliveryTabs({ value, onChange }) {
       <div
         role="tablist"
         aria-label="Delivery lists"
-        className="sticky top-14 z-30 -mx-3.5 -mt-3.5 mb-4 max-[380px]:-mx-2.5 grid grid-cols-4 border-b border-slate-200/90 bg-white/95 backdrop-blur-md min-[821px]:hidden dark:border-night-line dark:bg-night-panel/95"
+        className="sticky top-14 z-30 -mx-3.5 -mt-3.5 mb-3.5 max-[380px]:-mx-2.5 grid grid-cols-4 border-b border-[#d63e20] bg-[#ee4d2d] shadow-xs min-[821px]:hidden"
       >
         {TABS.map((tab) => {
           const active = value === tab.stage;
@@ -70,20 +70,22 @@ export default function DeliveryTabs({ value, onChange }) {
               role="tab"
               aria-selected={active}
               onClick={() => onChange(tab.stage)}
-              className={`relative flex items-center justify-center gap-1 px-1 py-2.5 text-[11px] max-[360px]:text-[10px] leading-[1.15] transition ${tab.textCls} ${
-                active ? "font-extrabold" : "font-bold opacity-85 hover:opacity-100"
+              className={`relative flex items-center justify-center gap-1 px-1 py-2.5 text-[11px] max-[360px]:text-[10px] leading-[1.15] transition ${
+                active ? "font-extrabold text-white" : "font-bold text-white/80 hover:text-white"
               }`}
             >
               <span className="whitespace-normal break-words text-center">{tab.mobileLabel}</span>
               <span
-                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${tab.badgeCls}`}
+                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                  active ? "bg-white/25 text-white" : "bg-white/15 text-white/90"
+                }`}
               >
                 {count}
               </span>
               {active && (
                 <span
                   aria-hidden="true"
-                  className={`absolute inset-x-2 bottom-0 h-[2.5px] rounded-full ${tab.barCls}`}
+                  className="absolute inset-x-2 bottom-0 h-[2.5px] rounded-full bg-white"
                 />
               )}
             </button>

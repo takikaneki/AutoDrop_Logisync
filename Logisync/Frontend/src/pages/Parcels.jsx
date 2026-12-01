@@ -723,45 +723,13 @@ export default function Parcels() {
       <div
         role="tablist"
         aria-label="Filter parcels by status"
-        className={`sticky top-14 z-30 -mx-3.5 -mt-3.5 mb-3 max-[380px]:-mx-2.5 grid grid-cols-4 border-b border-slate-200/90 bg-white/95 backdrop-blur-md min-[821px]:hidden dark:border-night-line dark:bg-night-panel/95 ${reportOpen ? "print:hidden" : ""}`}
+        className={`sticky top-14 z-30 -mx-3.5 -mt-3.5 mb-3 max-[380px]:-mx-2.5 grid grid-cols-4 border-b border-[#d63e20] bg-[#ee4d2d] shadow-xs min-[821px]:hidden ${reportOpen ? "print:hidden" : ""}`}
       >
         {[
-          {
-            key: "All",
-            label: "All",
-            count: parcels.length,
-            activeText: "text-[#0f172a] dark:text-white",
-            hoverText: "hover:text-[#0f172a] dark:hover:text-white",
-            activeBar: "bg-[#64748b]",
-            activeBadge: "bg-slate-200/80 text-[#0f172a] dark:bg-slate-600/40 dark:text-white",
-          },
-          {
-            key: "In Transit",
-            label: "In Transit",
-            count: counts["In Transit"],
-            activeText: "text-[#c84227] dark:text-[#fb923c]",
-            hoverText: "hover:text-[#c84227] dark:hover:text-[#fb923c]",
-            activeBar: "bg-[#c84227]",
-            activeBadge: "bg-[#ffedd5] text-[#c2410c] dark:bg-orange-500/20 dark:text-[#fb923c]",
-          },
-          {
-            key: "Delivered",
-            label: "Delivered",
-            count: counts["Delivered"],
-            activeText: "text-[#16a34a] dark:text-[#4ade80]",
-            hoverText: "hover:text-[#16a34a] dark:hover:text-[#4ade80]",
-            activeBar: "bg-[#16a34a]",
-            activeBadge: "bg-[#dcfce7] text-[#15803d] dark:bg-green-500/20 dark:text-[#4ade80]",
-          },
-          {
-            key: "Failed / Return to Hub",
-            label: "Failed",
-            count: counts["Failed / Return to Hub"],
-            activeText: "text-[#dc2626] dark:text-[#f87171]",
-            hoverText: "hover:text-[#dc2626] dark:hover:text-[#f87171]",
-            activeBar: "bg-[#dc2626]",
-            activeBadge: "bg-[#fee2e2] text-[#dc2626] dark:bg-red-500/20 dark:text-[#f87171]",
-          },
+          { key: "All", label: "All", count: parcels.length },
+          { key: "In Transit", label: "In Transit", count: counts["In Transit"] },
+          { key: "Delivered", label: "Delivered", count: counts["Delivered"] },
+          { key: "Failed / Return to Hub", label: "Failed", count: counts["Failed / Return to Hub"] },
         ].map((tab) => {
           const active = status === tab.key;
           return (
@@ -774,20 +742,22 @@ export default function Parcels() {
                 setStatus(tab.key);
                 setPage(1);
               }}
-              className={`relative flex items-center justify-center gap-1 px-1 py-2.5 text-[11px] max-[360px]:text-[10px] leading-[1.15] transition ${tab.activeText} ${
-                active ? "font-extrabold" : "font-bold opacity-85 hover:opacity-100"
+              className={`relative flex items-center justify-center gap-1 px-1 py-2.5 text-[11px] max-[360px]:text-[10px] leading-[1.15] transition ${
+                active ? "font-extrabold text-white" : "font-bold text-white/80 hover:text-white"
               }`}
             >
               <span className="whitespace-normal break-words text-center">{tab.label}</span>
               <span
-                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${tab.activeBadge}`}
+                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                  active ? "bg-white/25 text-white" : "bg-white/15 text-white/90"
+                }`}
               >
                 {loading ? "—" : tab.count}
               </span>
               {active && (
                 <span
                   aria-hidden="true"
-                  className={`absolute inset-x-2 bottom-0 h-[2.5px] rounded-full ${tab.activeBar}`}
+                  className="absolute inset-x-2 bottom-0 h-[2.5px] rounded-full bg-white"
                 />
               )}
             </button>
@@ -795,20 +765,21 @@ export default function Parcels() {
         })}
       </div>
 
-      {/* MOBILE COMPACT GENERATE REPORT BUTTON (upper-right, below filter bar, above records container) */}
-      <div className="mb-3 flex justify-end min-[821px]:hidden print:hidden">
+      {/* MOBILE SUBTLE DOCUMENT ICON BUTTON FOR GENERATE REPORT */}
+      <div className="mb-2.5 flex justify-end min-[821px]:hidden print:hidden">
         <button
           type="button"
           onClick={toggleReport}
           aria-expanded={reportOpen}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[12.5px] font-bold transition active:scale-95 ${
+          aria-label={reportOpen ? "Hide Report" : "Generate Report"}
+          title={reportOpen ? "Hide Report" : "Generate Report"}
+          className={`flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95 ${
             reportOpen
-              ? "border border-slate-200 bg-white text-slate-600 dark:border-night-line dark:bg-night-panel dark:text-[#d1c9c2]"
-              : "bg-brand text-white shadow-xs hover:bg-brand-dark"
+              ? "border-brand/40 bg-orange-50 text-brand dark:border-brand/40 dark:bg-brand/15 dark:text-[#fb923c]"
+              : "border-slate-200/90 bg-white text-slate-600 shadow-xs hover:border-brand/40 hover:text-brand dark:border-night-line dark:bg-night-panel dark:text-[#d1c9c2]"
           }`}
         >
-          <Icon name={reportOpen ? "x" : "file-text"} className="text-[13px]" />
-          <span>{reportOpen ? "Hide Report" : "Generate Report"}</span>
+          <Icon name={reportOpen ? "x" : "file-text"} className="text-[16px]" />
         </button>
       </div>
 
