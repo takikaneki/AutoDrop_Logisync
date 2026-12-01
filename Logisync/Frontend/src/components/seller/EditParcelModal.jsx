@@ -6,7 +6,6 @@ import {
   CONTENT_CATEGORIES,
   evaluateDeclarationFlags,
   formatFullAddress,
-  isCategoryDiscreetEligible,
   validateParcel,
 } from "../../utils/parcelForm.js";
 import {
@@ -16,6 +15,13 @@ import {
 } from "../../data/phLocations.js";
 import { sanitizeMobileNumber } from "../../utils/phone.js";
 import { updateSellerParcel } from "../../services/parcelService.js";
+import { api, getUser } from "../../api.js";
+import {
+  DISCREET_CATEGORY,
+  STANDARD_SHOP_CATEGORIES,
+  isDiscreetShop,
+  normalizeShopCategories,
+} from "../../utils/shopCategories.js";
 
 function buildInitialForm(parcel) {
   if (!parcel) return null;
@@ -49,11 +55,23 @@ export default function EditParcelModal({ parcel, onClose, onSaved }) {
   const [errors, setErrors] = useState({});
   const [apiError, setApiError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [sellerShopCategories, setSellerShopCategories] = useState(() =>
+    normalizeShopCategories(getUser()?.shop_categories)
+  );
 
   useEffect(() => {
     setForm(buildInitialForm(parcel));
     setErrors({});
     setApiError("");
+    if (parcel) {
+      api("/users/me")
+        .then((res) => {
+          if (res?.user?.shop_categories) {
+            setSellerShopCategories(normalizeShopCategories(res.user.shop_categories));
+          }
+        })
+        .catch(() => {});
+    }
   }, [parcel]);
 
   useEffect(() => {
@@ -65,10 +83,27 @@ export default function EditParcelModal({ parcel, onClose, onSaved }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [parcel, saving, onClose]);
 
-  const discreetEligible = useMemo(
-    () => isCategoryDiscreetEligible(form?.content_category || ""),
-    [form?.content_category]
+  const isDiscreetSeller = useMemo(
+    () => isDiscreetShop(sellerShopCategories),
+    [sellerShopCategories]
   );
+
+  const allowedCategoryOptions = useMemo(() => {
+    if (isDiscreetSeller) {
+      return CONTENT_CATEGORIES.filter((c) => c.value === DISCREET_CATEGORY);
+    }
+    const allowedSet = new Set(
+      sellerShopCategories.length > 0 ? sellerShopCategories : STANDARD_SHOP_CATEGORIES
+    );
+    const list = CONTENT_CATEGORIES.filter(
+      (c) => c.value !== DISCREET_CATEGORY && allowedSet.has(c.value)
+    );
+    const currentCat = (form?.content_category || "").trim();
+    if (currentCat && currentCat !== DISCREET_CATEGORY && !list.some((c) => c.value === currentCat)) {
+      list.push({ value: currentCat, label: currentCat });
+    }
+    return list;
+  }, [isDiscreetSeller, sellerShopCategories, form?.content_category]);
 
   const declarationWarnings = useMemo(
     () => (form ? evaluateDeclarationFlags(form) : []),
@@ -80,13 +115,6 @@ export default function EditParcelModal({ parcel, onClose, onSaved }) {
   const setField = (key, value) => {
     setForm((prev) => {
       const next = { ...prev, [key]: value };
-      if (key === "content_category" && !isCategoryDiscreetEligible(value)) {
-        next.discrete_item = false;
-        next.discreet_reason = "";
-      }
-      if (key === "content_category" && value !== "Other") {
-        next.other_category_description = "";
-      }
       if (key === "payment_method") {
         next.is_cod = value === "COD";
       }
@@ -98,7 +126,10 @@ export default function EditParcelModal({ parcel, onClose, onSaved }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const validationErrors = validateParcel(form);
+    const effectiveCategory = isDiscreetSeller
+      ? DISCREET_CATEGORY
+      : (form.content_category || "").trim();
+    const validationErrors = validateParcel({ ...form, content_category: effectiveCategory });
     // Transaction number is immutable and not edited here
     delete validationErrors.transaction_number;
 
@@ -110,9 +141,7 @@ export default function EditParcelModal({ parcel, onClose, onSaved }) {
     setSaving(true);
     setApiError("");
     try {
-      const category = (form.content_category || "").trim();
-      const isDiscrete =
-        Boolean(form.discrete_item) && isCategoryDiscreetEligible(category);
+      const isDiscrete = isDiscreetSeller || effectiveCategory === DISCREET_CATEGORY;
       const isCod = form.payment_method === "COD";
 
       const payload = {
@@ -126,11 +155,10 @@ export default function EditParcelModal({ parcel, onClose, onSaved }) {
         receiver_address: formatFullAddress(form),
         contents: (form.contents || "").trim(),
         quantity: Math.max(1, parseInt(form.quantity, 10) || 1),
-        content_category: category,
-        other_category_description:
-          category === "Other" ? (form.other_category_description || "").trim() : "",
+        content_category: effectiveCategory,
+        other_category_description: "",
         discrete_item: isDiscrete,
-        discreet_reason: isDiscrete ? (form.discreet_reason || "").trim() : "",
+        discreet_reason: "",
         is_cod: isCod,
         payment_method: isCod ? "COD" : "NON_COD",
       };
@@ -167,7 +195,7 @@ export default function EditParcelModal({ parcel, onClose, onSaved }) {
               Edit Parcel Details
             </h2>
             <p className="mt-0.5 text-[12px] text-[#777] dark:text-[#b8b0a8]">
-              Editable until a verification video is uploaded.
+              Editable until verified by the Coordinator. All changes are recorded in parcel history.
             </p>
           </div>
           <button
@@ -320,22 +348,29 @@ export default function EditParcelModal({ parcel, onClose, onSaved }) {
 
             <div className="grid grid-cols-2 gap-3 max-[560px]:grid-cols-1">
               <div>
-                <label className={labelCls}>Content Category *</label>
-                <FilterSelect
-                  value={form.content_category}
-                  onChange={(e) => setField("content_category", e.target.value)}
-                  icon="tag"
-                  fullWidth
-                  inline
-                  ariaLabel="Content Category"
-                >
-                  <option value="">Select category…</option>
-                  {CONTENT_CATEGORIES.map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {c.label}
-                    </option>
-                  ))}
-                </FilterSelect>
+                <label className={labelCls}>Shop Category *</label>
+                {isDiscreetSeller ? (
+                  <div className="flex h-[42px] items-center justify-between rounded-lg border border-purple-300 bg-purple-50 px-3 text-[13px] font-bold text-purple-900 dark:border-purple-500/40 dark:bg-purple-950/30 dark:text-purple-200">
+                    <span>Discreet (Exclusive)</span>
+                    <Icon name="lock" className="text-xs text-purple-500" />
+                  </div>
+                ) : (
+                  <FilterSelect
+                    value={form.content_category}
+                    onChange={(e) => setField("content_category", e.target.value)}
+                    icon="tag"
+                    fullWidth
+                    inline
+                    ariaLabel="Shop Category"
+                  >
+                    <option value="">Select category…</option>
+                    {allowedCategoryOptions.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </FilterSelect>
+                )}
                 {errors.content_category && (
                   <p className="mt-1 text-[11.5px] text-[#d94a4a]">{errors.content_category}</p>
                 )}
@@ -370,27 +405,12 @@ export default function EditParcelModal({ parcel, onClose, onSaved }) {
               </div>
             </div>
 
-            {form.content_category === "Other" && (
-              <div>
-                <label className={labelCls}>Specify &quot;Other&quot; Category *</label>
-                <input
-                  type="text"
-                  className={inputCls}
-                  value={form.other_category_description}
-                  onChange={(e) => setField("other_category_description", e.target.value)}
-                  maxLength={255}
-                  placeholder="Describe the item category"
-                />
-                {errors.other_category_description && (
-                  <p className="mt-1 text-[11.5px] text-[#d94a4a]">
-                    {errors.other_category_description}
-                  </p>
-                )}
-              </div>
-            )}
-
             <div>
-              <label className={labelCls}>Parcel Contents / Item Description *</label>
+              <label className={labelCls}>
+                {isDiscreetSeller
+                  ? "General Item Category Description *"
+                  : "Parcel Contents / Item Description *"}
+              </label>
               <textarea
                 rows={2}
                 className={inputCls}
@@ -399,43 +419,15 @@ export default function EditParcelModal({ parcel, onClose, onSaved }) {
                 maxLength={255}
                 required
               />
+              {isDiscreetSeller && (
+                <p className="mt-1 text-[11.5px] text-purple-700 dark:text-purple-300">
+                  Describe only the general nature of the parcel without revealing specific contents.
+                </p>
+              )}
               {errors.contents && (
                 <p className="mt-1 text-[11.5px] text-[#d94a4a]">{errors.contents}</p>
               )}
             </div>
-
-            {discreetEligible && (
-              <div className="rounded-xl border border-[#eee] bg-[#fafafa] p-3.5 dark:border-night-line dark:bg-night-head/50">
-                <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-semibold text-[#222] dark:text-[#f1eeeb]">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(form.discrete_item)}
-                    onChange={(e) => setField("discrete_item", e.target.checked)}
-                    className="h-4 w-4 rounded accent-brand"
-                  />
-                  <span>Request discreet packaging / handling</span>
-                </label>
-
-                {form.discrete_item && (
-                  <div className="mt-2.5">
-                    <label className={labelCls}>Discreet Handling Reason *</label>
-                    <textarea
-                      rows={2}
-                      className={inputCls}
-                      value={form.discreet_reason}
-                      onChange={(e) => setField("discreet_reason", e.target.value)}
-                      maxLength={500}
-                      placeholder="Explain why discreet handling is required (at least 10 characters)"
-                    />
-                    {errors.discreet_reason && (
-                      <p className="mt-1 text-[11.5px] text-[#d94a4a]">
-                        {errors.discreet_reason}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
 
             {declarationWarnings.length > 0 && (
               <div className="rounded-xl border border-[#f5d08a] bg-[#fff8e6] px-3.5 py-2.5 text-[12px] text-[#92400e] dark:border-[#6e4e14] dark:bg-[#33240a] dark:text-[#fcd34d]">

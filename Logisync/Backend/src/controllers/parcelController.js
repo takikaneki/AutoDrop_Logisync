@@ -1562,7 +1562,9 @@ async function updateSellerParcel(req, res) {
     await client.query("BEGIN");
 
     const { rows: existingRows } = await client.query(
-      `SELECT parcel_id, seller_id, transaction_number, status, verification_status
+      `SELECT parcel_id, seller_id, transaction_number, status, verification_status,
+              receiver_name, receiver_contact, receiver_address, contents, quantity,
+              content_category, payment_method, is_cod
        FROM parcels
        WHERE parcel_id = $1
        FOR UPDATE`,
@@ -1589,15 +1591,53 @@ async function updateSellerParcel(req, res) {
     );
 
     const hasUploadedVideo = videoRows.length > 0;
-    const isEditableStatus = String(existingParcel.status || "").toUpperCase() === "WAITING_FOR_VIDEO";
+    const currentStatusUpper = String(existingParcel.status || "").toUpperCase();
+    const currentVerifUpper = String(existingParcel.verification_status || "").toUpperCase();
+    const EDITABLE_PRE_VERIFICATION_STATUSES = new Set([
+      "WAITING_FOR_VIDEO",
+      "VIDEO_SUBMITTED",
+      "REUPLOAD_REQUESTED",
+    ]);
+    const isVerifiedOrFinal =
+      currentVerifUpper === "VERIFIED" ||
+      currentStatusUpper === "VERIFIED" ||
+      !EDITABLE_PRE_VERIFICATION_STATUSES.has(currentStatusUpper);
 
-    if (hasUploadedVideo || !isEditableStatus) {
+    if (isVerifiedOrFinal) {
       await client.query("ROLLBACK");
       return res.status(409).json({
         success: false,
-        code: "PARCEL_LOCKED_AFTER_VIDEO_UPLOAD",
-        message: "Parcel details can no longer be edited after a verification video has been uploaded."
+        code: "PARCEL_LOCKED_AFTER_VERIFICATION",
+        message:
+          currentStatusUpper === "REJECTED"
+            ? "Rejected parcels can no longer be edited."
+            : "Parcel information can no longer be edited once verified."
       });
+    }
+
+    // Track exact field changes made prior to verification for parcel activity history
+    const changedFields = [];
+    if (String(existingParcel.receiver_name || "").trim() !== cleanReceiverName) {
+      changedFields.push(`Receiver: "${existingParcel.receiver_name || ""}" → "${cleanReceiverName}"`);
+    }
+    if (String(existingParcel.receiver_contact || "").trim() !== cleanReceiverContact) {
+      changedFields.push(`Contact: "${existingParcel.receiver_contact || ""}" → "${cleanReceiverContact}"`);
+    }
+    if (String(existingParcel.receiver_address || "").trim() !== cleanReceiverAddress) {
+      changedFields.push(`Address updated`);
+    }
+    if (String(existingParcel.contents || "").trim() !== cleanContents) {
+      changedFields.push(`Contents: "${existingParcel.contents || ""}" → "${cleanContents}"`);
+    }
+    if (Number(existingParcel.quantity || 1) !== cleanQuantity) {
+      changedFields.push(`Qty: ${existingParcel.quantity || 1} → ${cleanQuantity}`);
+    }
+    if (String(existingParcel.content_category || "").trim() !== cleanCategory) {
+      changedFields.push(`Category: "${existingParcel.content_category || ""}" → "${cleanCategory}"`);
+    }
+    const prevPay = Boolean(existingParcel.is_cod) || String(existingParcel.payment_method || "").toUpperCase() === "COD" ? "COD" : "NON_COD";
+    if (prevPay !== resolvedPaymentMethod) {
+      changedFields.push(`Payment: ${prevPay} → ${resolvedPaymentMethod}`);
     }
 
     const { rows: updatedRows } = await client.query(
@@ -1649,15 +1689,34 @@ async function updateSellerParcel(req, res) {
       ]
     );
 
+    // Record pre-verification changes directly in parcel_history
+    const changeSummary = changedFields.length
+      ? `Seller edited parcel details before verification: ${changedFields.join("; ")}`
+      : "Seller saved parcel details before verification";
+    await client.query(
+      `INSERT INTO parcel_history
+         (parcel_id, transaction_number, previous_status, new_status, actor_id, actor_name, actor_role, reason, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, 'seller', 'Pre-verification Edit', $7)`,
+      [
+        parcelId,
+        existingParcel.transaction_number || null,
+        existingParcel.status,
+        existingParcel.status,
+        req.user.user_id,
+        req.user.name || "Seller",
+        changeSummary
+      ]
+    );
+
     await client.query("COMMIT");
 
-    const updatedParcel = { ...updatedRows[0], has_video_proof: false };
+    const updatedParcel = { ...updatedRows[0], has_video_proof: hasUploadedVideo };
 
     await logAudit(req.user, {
       category: "Parcels",
-      action: "Updated parcel details before video upload",
+      action: "Updated parcel details before verification",
       target: parcelId,
-      detail: `Updated receiver (${cleanReceiverName}), contents (${cleanCategory}: ${cleanContents}), payment (${resolvedPaymentMethod})`,
+      detail: changeSummary,
       sellerId: req.user.user_id
     });
 

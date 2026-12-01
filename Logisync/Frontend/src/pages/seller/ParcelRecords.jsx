@@ -26,9 +26,12 @@ import { FilterSelect, SearchFilterBar, SearchInput } from "../../components/Sea
 
 const PAGE_SIZE = 10;
 const PENDING = ["WAITING_FOR_VIDEO", "REUPLOAD_REQUESTED"];
-const canEditParcel = (p) =>
-  String(p?.status || "").toUpperCase() === "WAITING_FOR_VIDEO" &&
-  !Boolean(p?.has_video_proof);
+const EDITABLE_PRE_VERIFICATION = ["WAITING_FOR_VIDEO", "VIDEO_SUBMITTED", "REUPLOAD_REQUESTED"];
+const canEditParcel = (p) => {
+  const statusUpper = String(p?.raw_status || p?.status || "").toUpperCase();
+  const verifUpper = String(p?.verification_status || "").toUpperCase();
+  return EDITABLE_PRE_VERIFICATION.includes(statusUpper) && verifUpper !== "VERIFIED";
+};
 
 function shortParcelId(id) {
   const str = String(id || "").trim();

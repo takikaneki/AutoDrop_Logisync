@@ -7,6 +7,7 @@ const {
 } = require("./src/controllers/userController");
 const {
   createParcel,
+  updateSellerParcel,
   getParcelForRole,
 } = require("./src/controllers/parcelController");
 
@@ -317,10 +318,73 @@ async function runTests() {
       await getParcelForRole({ user: standardSeller, params: { parcelId: discParcelId } }, unauthView);
       assert.strictEqual(unauthView.statusCode, 404, "Other seller must not access Discreet parcel");
 
-      console.log("PASS [6/6]: Exclusive Discreet Seller privacy flow, Rider masking, and unauthorized access block verified.");
+      console.log("PASS [6/7]: Exclusive Discreet Seller privacy flow, Rider masking, and unauthorized access block verified.");
     }
 
-    console.log("\nALL 6 SHOP CATEGORY & DISCREET PRIVACY TEST SUITES PASSED!");
+    // -----------------------------------------------------------------------
+    // TEST 7: Pre-verification parcel editing + parcel_history recording + post-verification lock
+    // -----------------------------------------------------------------------
+    {
+      // Move standard parcel (Electronics, txnStd2) to VIDEO_SUBMITTED (pending verification)
+      const p2Row = (
+        await rawPool.query("SELECT parcel_id FROM parcels WHERE UPPER(transaction_number) = $1 LIMIT 1", [txnStd2])
+      ).rows[0];
+      assert(p2Row?.parcel_id, "Expected parcel for txnStd2");
+
+      await rawPool.query(
+        "UPDATE parcels SET status = 'VIDEO_SUBMITTED', verification_status = 'PENDING' WHERE parcel_id = $1",
+        [p2Row.parcel_id]
+      );
+
+      // Seller edits parcel while still pending verification -> 200 & logged to parcel_history
+      const editPreRes = makeMockRes();
+      await updateSellerParcel(
+        {
+          user: standardSeller,
+          params: { parcelId: p2Row.parcel_id },
+          body: baseParcelBody(txnStd2, {
+            content_category: "Electronics",
+            contents: "Wireless Optical Mouse",
+            receiver_name: "Maria Clara",
+          }),
+        },
+        editPreRes
+      );
+      assert.strictEqual(editPreRes.statusCode, 200, `Pre-verification edit must succeed: ${JSON.stringify(editPreRes.body)}`);
+
+      const histRows = (
+        await rawPool.query(
+          "SELECT reason, notes FROM parcel_history WHERE parcel_id = $1 AND reason = 'Pre-verification Edit'",
+          [p2Row.parcel_id]
+        )
+      ).rows;
+      assert(histRows.length >= 1, "Pre-verification edit must be recorded in parcel_history");
+      assert(histRows[0].notes.includes("Maria Clara"), "History notes must include changed details");
+
+      // Mark parcel VERIFIED -> Seller edit must now be blocked (409 PARCEL_LOCKED_AFTER_VERIFICATION)
+      await rawPool.query(
+        "UPDATE parcels SET status = 'VERIFIED', verification_status = 'VERIFIED' WHERE parcel_id = $1",
+        [p2Row.parcel_id]
+      );
+      const editPostRes = makeMockRes();
+      await updateSellerParcel(
+        {
+          user: standardSeller,
+          params: { parcelId: p2Row.parcel_id },
+          body: baseParcelBody(txnStd2, {
+            content_category: "Electronics",
+            contents: "Should Not Update",
+          }),
+        },
+        editPostRes
+      );
+      assert.strictEqual(editPostRes.statusCode, 409, "Verified parcel must be locked from Seller edits");
+      assert.strictEqual(editPostRes.body?.code, "PARCEL_LOCKED_AFTER_VERIFICATION");
+
+      console.log("PASS [7/7]: Pre-verification editing allowed & logged to parcel_history; locked once verified.");
+    }
+
+    console.log("\nALL 7 SHOP CATEGORY, PRIVACY & PRE-VERIFICATION EDITING TEST SUITES PASSED!");
   } finally {
     try {
       if (createdTxns.length) {

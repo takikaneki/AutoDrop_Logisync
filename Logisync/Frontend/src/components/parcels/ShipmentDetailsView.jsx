@@ -961,6 +961,13 @@ export default function ShipmentDetailsView({
                     View Video
                   </button>
 
+                  {latestVideo && !canUpload && (
+                    <div className="mt-3 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11.5px] font-semibold text-slate-600 dark:border-night-line dark:bg-night-head dark:text-[#c7bfb7]">
+                      <Icon name="lock" className="shrink-0 text-slate-500" />
+                      <span>Submitted &amp; locked — retained for Coordinator verification and history.</span>
+                    </div>
+                  )}
+
                   {/* Preserve Seller video upload workflow when parcel is waiting for video or reupload */}
                   {canUpload && uploadProps && (
                     <div className="mt-4 border-t border-[#edf0f4] pt-4 dark:border-night-line">
@@ -1045,8 +1052,8 @@ export default function ShipmentDetailsView({
                                 onClick={uploadProps.onClear}
                                 className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11.5px] font-bold text-[#dc2626] transition hover:bg-red-50 dark:text-[#ff7b7b] dark:hover:bg-red-950/30"
                               >
-                                <Icon name="x" className="h-3.5 w-3.5" />
-                                <span>Remove</span>
+                                <Icon name="trash-2" className="h-3.5 w-3.5" />
+                                <span>Delete &amp; Replace</span>
                               </button>
                             )}
                           </div>
@@ -1101,8 +1108,8 @@ export default function ShipmentDetailsView({
                                 onClick={uploadProps.onClear}
                                 className={`${btnGhost} !rounded-xl !py-2 !text-[13px]`}
                               >
-                                <Icon name="x" className="h-4 w-4" />
-                                <span>Cancel</span>
+                                <Icon name="trash-2" className="h-4 w-4" />
+                                <span>Delete Video</span>
                               </button>
                               <button
                                 type="button"
@@ -1112,6 +1119,10 @@ export default function ShipmentDetailsView({
                                 <Icon name="upload" className="h-4 w-4" />
                                 <span>Submit Video</span>
                               </button>
+                              <p className="col-span-2 mt-0.5 text-[11px] text-[#64748b] dark:text-[#a8a098]">
+                                <Icon name="lock" className="mr-1 inline text-[10px]" />
+                                Once submitted, the video becomes locked and cannot be edited or deleted.
+                              </p>
                             </>
                           )}
                         </div>
