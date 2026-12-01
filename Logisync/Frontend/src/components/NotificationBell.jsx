@@ -174,9 +174,9 @@ export default function NotificationBell() {
             ) : isInitialLoading ? (
               <NotificationListSkeleton count={4} compact />
             ) : list.length === 0 ? (
-              <div className="py-10 text-center text-[12px] text-[#aaa]">
-                <Icon name={online ? "bell-off" : "wifi-off"} className="mb-2 block text-[22px]" />
-                {online ? "No notifications here yet." : "You're offline. Notifications will refresh when reconnected."}
+              <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center text-[12px] text-[#aaa]">
+                <Icon name={online ? "bell-off" : "wifi-off"} className="text-[22px]" />
+                <span>{online ? "No notifications here yet." : "You're offline. Notifications will refresh when reconnected."}</span>
               </div>
             ) : (
               list.map((n) => (
