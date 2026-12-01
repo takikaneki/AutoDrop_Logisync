@@ -6,7 +6,7 @@ const MOBILE_SLIDES = [
   {
     id: "smart-shipping",
     image: "/images/spx-truck-road.jpg",
-    imagePosition: "object-[36%_center]",
+    imagePosition: "object-center",
     headlineTop: "Smart Shipping",
     headlineBottom: "Made Simple",
     subtitle: "Stay updated every step of the way with live hub verification and SPX parcel tracking.",
@@ -22,7 +22,7 @@ const MOBILE_SLIDES = [
   {
     id: "fast-riders",
     image: "/images/spx-riders-moto.jpg",
-    imagePosition: "object-[58%_25%]",
+    imagePosition: "object-center",
     headlineTop: "Every Parcel,",
     headlineBottom: "Always On Track",
     subtitle: "Scan unified QR waybills for fast rider dispatch, smart retries, and doorstep proof.",
@@ -259,44 +259,30 @@ export default function MobileAppLanding({ visible, onSignIn }) {
         <MobileSplashLoader progress={splashProgress} exiting={splashExiting} />
       )}
 
-      {/* 2. FULL-BLEED REAL SPX LOGISTICS PHOTO CAROUSEL (Top ~66% of screen) */}
+      {/* 2. CINEMATIC AMBIENT BACKDROP + NATURAL-RATIO SPX PHOTO CAROUSEL */}
       <div
         onTouchStart={handleStageTouchStart}
         onTouchEnd={handleStageTouchEnd}
         className="relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden"
       >
-        {/* Stacked crossfading real SPX desktop landing photos */}
-        <div className="absolute inset-x-0 top-0 h-[68dvh] overflow-hidden bg-[#14161b]">
-          {MOBILE_SLIDES.map((slide, idx) => {
-            const isCurrent = idx === slideIdx;
-            return (
-              <img
-                key={slide.id}
-                src={slide.image}
-                alt={`${slide.headlineTop} ${slide.headlineBottom}`}
-                draggable={false}
-                className={`absolute inset-0 h-full w-full object-cover ${slide.imagePosition} transition-all duration-700 ease-out ${
-                  isCurrent ? "scale-100 opacity-100" : "scale-105 opacity-0"
-                }`}
-              />
-            );
-          })}
-
-          {/* Subtle top vignette for crisp white brand lockup */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/65 via-black/25 to-transparent"
-          />
-
-          {/* Seamless bottom dark fade blending photo straight into the sleek lower copy */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#0c0d10] via-[#0c0d10]/80 to-transparent"
-          />
+        {/* Soft blurred ambient backdrop driven by current slide photo (zero harsh edges) */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[66dvh] overflow-hidden">
+          {MOBILE_SLIDES.map((slide, idx) => (
+            <img
+              key={`bg-${slide.id}`}
+              src={slide.image}
+              alt=""
+              draggable={false}
+              className={`absolute inset-0 h-full w-full object-cover blur-2xl scale-115 transition-opacity duration-700 ease-out ${
+                idx === slideIdx ? "opacity-45" : "opacity-0"
+              }`}
+            />
+          ))}
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0c0d10]/70 via-[#0c0d10]/35 to-[#0c0d10]" />
         </div>
 
-        {/* Minimal top SPX × LogiSync branding over photo */}
-        <header className="relative z-10 flex items-center justify-between px-5 pt-[max(1.1rem,env(safe-area-inset-top))]">
+        {/* Minimal top SPX × LogiSync branding (clean, zero extra badges) */}
+        <header className="relative z-10 flex items-center justify-center px-5 pt-[max(1.1rem,env(safe-area-inset-top))]">
           <div className="flex items-center gap-2">
             <img
               src={SPX_LOGO_DATA_URL}
@@ -304,27 +290,47 @@ export default function MobileAppLanding({ visible, onSignIn }) {
               draggable={false}
               className="h-5 w-auto object-contain brightness-0 invert drop-shadow"
             />
-            <span className="h-3.5 w-px bg-white/40" aria-hidden="true" />
+            <span className="h-3.5 w-px bg-white/35" aria-hidden="true" />
             <div className="leading-none">
               <span className="block text-[13.5px] font-black tracking-tight text-white drop-shadow-sm">
                 LogiSync
               </span>
-              <span className="mt-0.5 block text-[8.5px] font-bold uppercase tracking-[0.14em] text-white/85">
+              <span className="mt-0.5 block text-[8.5px] font-bold uppercase tracking-[0.14em] text-white/80">
                 Trece Martires Hub
               </span>
             </div>
           </div>
-
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/35 px-2.5 py-1 text-[10px] font-bold text-white/90 backdrop-blur-md">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            <span>SPX Hub</span>
-          </span>
         </header>
 
-        {/* 3. SLEEK COMPACT LOWER COPY + SLIDE-TO-START PILL (Zero bloated white box, zero Help/Contact CTA) */}
+        {/* Full-frame natural landscape SPX photo showcase (no awkward zoom/crop) */}
+        <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-4 pt-3 pb-1">
+          <div className="relative aspect-[4/3] w-full max-h-full overflow-hidden rounded-[24px] bg-[#16181e] shadow-[0_22px_50px_rgba(0,0,0,0.58)] ring-1 ring-white/15">
+            {MOBILE_SLIDES.map((slide, idx) => {
+              const isCurrent = idx === slideIdx;
+              return (
+                <img
+                  key={slide.id}
+                  src={slide.image}
+                  alt={`${slide.headlineTop} ${slide.headlineBottom}`}
+                  draggable={false}
+                  className={`absolute inset-0 h-full w-full object-cover ${slide.imagePosition} transition-all duration-700 ease-out ${
+                    isCurrent ? "scale-100 opacity-100" : "scale-[1.03] opacity-0"
+                  }`}
+                />
+              );
+            })}
+            {/* Subtle bottom sheen inside photo frame */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/45 to-transparent"
+            />
+          </div>
+        </div>
+
+        {/* 3. SLEEK COMPACT LOWER COPY + SLIDE-TO-START PILL */}
         <section
           aria-label="Welcome to LogiSync"
-          className="relative z-20 mt-auto px-6 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+          className="relative z-20 shrink-0 px-6 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
         >
           {/* Left-aligned carousel indicators (Pic 4 style) */}
           <div
