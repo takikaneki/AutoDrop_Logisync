@@ -6,7 +6,6 @@ import { getParcelAddress } from "../../store/customers.js";
 import { toast } from "../../store/toast.js";
 import { formatDate, formatDay, formatSize } from "../../utils/format.js";
 import { btnGhost, btnPrimary, panel } from "../styles.js";
-import UnifiedQrModal from "../qr/UnifiedQrModal.jsx";
 import StatusBadge from "../StatusBadge.jsx";
 import Icon from "../Icon.jsx";
 import { ActivityListSkeleton, SkeletonBlock } from "../Skeletons.jsx";
@@ -406,7 +405,6 @@ export default function ShipmentDetailsView({
     if (initialTab) setActiveTab(initialTab);
   }, [initialTab]);
   const [copied, setCopied] = useState(false);
-  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [historyList, setHistoryList] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyLoaded, setHistoryLoaded] = useState(false);
@@ -569,14 +567,6 @@ export default function ShipmentDetailsView({
               <h1 className="text-[24px] sm:text-[26px] font-extrabold tracking-tight text-[#1e293b] dark:text-white">
                 Shipment Details
               </h1>
-              <button
-                type="button"
-                onClick={() => setQrModalOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2 text-[13px] font-bold text-orange-700 shadow-sm transition hover:bg-orange-100 dark:border-brand/40 dark:bg-brand/10 dark:text-orange-300"
-              >
-                <Icon name="qr-code" />
-                <span>View Unified QR Code</span>
-              </button>
             </div>
           </div>
 
@@ -1296,15 +1286,6 @@ export default function ShipmentDetailsView({
             </div>
           </div>
         </div>
-      )}
-
-      {/* Unified Permanent QR Modal */}
-      {qrModalOpen && (
-        <UnifiedQrModal
-          parcel={parcel}
-          open={qrModalOpen}
-          onClose={() => setQrModalOpen(false)}
-        />
       )}
     </div>
   );
