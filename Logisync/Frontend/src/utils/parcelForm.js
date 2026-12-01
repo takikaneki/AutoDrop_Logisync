@@ -82,54 +82,53 @@ export const PARCEL_BASE_FIELDS = [
 
 export const CONTENT_CATEGORIES = [
   {
-    value: "Clothing and Accessories",
-    label: "Clothing and Accessories",
-    subtitle: "Apparel, footwear, bags, and fashion accessories",
-    discreetTypical: true,
-  },
-  {
-    value: "Beauty and Personal Care",
-    label: "Beauty and Personal Care",
-    subtitle: "Skincare, cosmetics, hygiene, and grooming products",
+    value: "Clothes",
+    label: "Clothes",
+    subtitle: "Apparel, garments, and wearables",
     discreetTypical: false,
   },
   {
-    value: "Health and Wellness Products",
-    label: "Health and Wellness Products",
-    subtitle: "Vitamins, wellness items, personal health supplies",
+    value: "Shoes",
+    label: "Shoes",
+    subtitle: "Footwear and sneakers",
     discreetTypical: false,
   },
   {
-    value: "Personal or Intimate Products",
-    label: "Personal or Intimate Products",
-    subtitle: "Sensitive personal items requiring recipient privacy",
-    discreetTypical: true,
-  },
-  {
-    value: "Electronics and Gadgets",
-    label: "Electronics and Gadgets",
-    subtitle: "Mobile devices, accessories, audio, small electronics",
+    value: "Accessories",
+    label: "Accessories",
+    subtitle: "Bags, watches, jewelry, and fashion accessories",
     discreetTypical: false,
   },
   {
-    value: "Household Items",
-    label: "Household Items",
-    subtitle: "Home essentials, kitchenware, decor, and daily supplies",
+    value: "Electronics",
+    label: "Electronics",
+    subtitle: "Mobile devices, gadgets, audio, and tech accessories",
     discreetTypical: false,
   },
   {
-    value: "Other",
-    label: "Other",
-    subtitle: "Specify the exact item category below",
+    value: "Discreet",
+    label: "Discreet",
+    subtitle: "Exclusive privacy category — general description & sealing video only",
     discreetTypical: true,
   },
 ];
 
-export const DISCREET_ELIGIBLE_CATEGORIES = new Set(
-  CONTENT_CATEGORIES.filter((c) => c.discreetTypical).map((c) => c.value)
-);
+export const LEGACY_CONTENT_CATEGORIES = [
+  "Clothing and Accessories",
+  "Beauty and Personal Care",
+  "Health and Wellness Products",
+  "Personal or Intimate Products",
+  "Electronics and Gadgets",
+  "Household Items",
+  "Other",
+];
 
-export const VALID_CATEGORY_VALUES = CONTENT_CATEGORIES.map((c) => c.value);
+export const DISCREET_ELIGIBLE_CATEGORIES = new Set(["Discreet"]);
+
+export const VALID_CATEGORY_VALUES = [
+  ...CONTENT_CATEGORIES.map((c) => c.value),
+  ...LEGACY_CONTENT_CATEGORIES,
+];
 
 export function isCategoryDiscreetEligible(category) {
   return DISCREET_ELIGIBLE_CATEGORIES.has((category || "").trim());
@@ -321,31 +320,7 @@ export function validateParcel(values) {
   // Category
   const category = (values.content_category || "").trim();
   if (!category || !VALID_CATEGORY_VALUES.includes(category)) {
-    errors.content_category = "Please select and declare the parcel's actual content category.";
-  }
-
-  if (category === "Other") {
-    const otherDesc = (values.other_category_description || "").trim();
-    if (!otherDesc) {
-      errors.other_category_description = "Please provide a short description for the 'Other' category.";
-    } else if (otherDesc.length < 3) {
-      errors.other_category_description = "Category description must be at least 3 characters.";
-    } else if (otherDesc.length > 255) {
-      errors.other_category_description = "Category description must be 255 characters or fewer.";
-    }
-  }
-
-  // Discreet handling
-  if (Boolean(values.discrete_item) && isCategoryDiscreetEligible(category)) {
-    const reason = (values.discreet_reason || "").trim();
-    if (!reason) {
-      errors.discreet_reason = "Please explain why this parcel requires discreet handling.";
-    } else if (reason.length < 10) {
-      errors.discreet_reason =
-        "Please provide a clear explanation (at least 10 characters) for the Coordinator's review.";
-    } else if (reason.length > 500) {
-      errors.discreet_reason = "Explanation must be 500 characters or fewer.";
-    }
+    errors.content_category = "Please select a parcel content category assigned to your shop.";
   }
 
   return errors;
@@ -353,7 +328,7 @@ export function validateParcel(values) {
 
 export function trimParcel(values) {
   const category = (values.content_category || "").trim();
-  const isDiscrete = Boolean(values.discrete_item) && isCategoryDiscreetEligible(category);
+  const isDiscrete = category === "Discreet";
   const fullAddress = formatFullAddress(values);
 
   return {

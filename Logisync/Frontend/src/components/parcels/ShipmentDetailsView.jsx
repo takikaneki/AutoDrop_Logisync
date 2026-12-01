@@ -968,6 +968,13 @@ export default function ShipmentDetailsView({
                         {parcel?.status === "REUPLOAD_REQUESTED" ? "Upload New Packing Video" : "Upload Packing Video"}
                       </p>
 
+                      {(Boolean(parcel?.discrete_item) || parcel?.content_category === "Discreet") && (
+                        <div className="mb-3 rounded-xl border border-purple-200 bg-purple-50 p-3 text-[12px] leading-relaxed text-purple-900 dark:border-purple-500/30 dark:bg-purple-950/30 dark:text-purple-200">
+                          <Icon name="shield-check" className="mr-1.5 text-purple-600 dark:text-purple-300" />
+                          <strong>Discreet Parcel Video Policy:</strong> Record <strong>only the external packaging and sealing process</strong>. Do <strong>not</strong> expose the actual product in the video.
+                        </div>
+                      )}
+
                       {/* Hidden native inputs: Direct Camera Recording & File Picker */}
                       <input
                         ref={uploadProps.cameraInputRef}

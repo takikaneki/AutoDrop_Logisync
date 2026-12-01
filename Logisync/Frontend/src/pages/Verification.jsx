@@ -621,7 +621,9 @@ export default function Verification() {
                 </div>
                 <div>
                   <span className="block text-[11.5px] font-semibold uppercase text-[#888]">
-                    Item Description / Contents
+                    {p.content_category === "Discreet" || p.discrete_item
+                      ? "General Item Category Description"
+                      : "Item Description / Contents"}
                   </span>
                   <strong className="mt-0.5 block text-[#27364f] dark:text-[#f1eeeb]">
                     {p.contents || "—"}
@@ -629,10 +631,10 @@ export default function Verification() {
                 </div>
                 <div>
                   <span className="block text-[11.5px] font-semibold uppercase text-[#888]">
-                    Discreet Handling Requested
+                    Discreet Privacy Mode
                   </span>
                   <strong className="mt-0.5 block text-[#27364f] dark:text-[#f1eeeb]">
-                    {p.discrete_item ? "Yes" : "No"}
+                    {p.content_category === "Discreet" || p.discrete_item ? "Yes (Exclusive Discreet Shop)" : "No"}
                   </strong>
                 </div>
                 <div>
@@ -643,23 +645,29 @@ export default function Verification() {
                     {statusInfo(p.status).label}
                   </strong>
                 </div>
-                {p.discrete_item && (
-                  <div className="col-span-2 max-[600px]:col-span-1">
-                    <span className="block text-[11.5px] font-semibold uppercase text-[#888]">
-                      Seller&apos;s Explanation for Discreet Handling
-                    </span>
-                    <p className="mt-1 rounded-lg border border-[#e7dcd4] bg-white p-3 text-[13px] text-[#333] dark:border-night-line dark:bg-night-panel dark:text-[#f1eeeb]">
-                      {p.discreet_reason || "No explanation provided by seller."}
-                    </p>
-                  </div>
-                )}
               </div>
 
-              {p.discrete_item && (
+              {(p.content_category === "Discreet" || p.discrete_item) && (
+                <div className="mt-4 rounded-xl border border-purple-200 bg-purple-50 p-3.5 text-[12.5px] leading-relaxed text-purple-900 dark:border-purple-500/30 dark:bg-purple-950/30 dark:text-purple-200">
+                  <div className="flex items-start gap-2.5">
+                    <Icon name="shield-check" className="mt-0.5 shrink-0 text-purple-600 dark:text-purple-300" />
+                    <div>
+                      <strong className="block font-extrabold">
+                        Discreet Parcel Verification Guideline (Packaging &amp; Sealing Only)
+                      </strong>
+                      <p className="mt-0.5 text-[12px]">
+                        Verify only the <strong>external packaging and sealing evidence</strong> in the submitted video. Do <strong>not</strong> require the seller to expose or disclose the actual product.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {p.discrete_item && p.content_category !== "Discreet" && p.discreet_status === "PENDING_REVIEW" && (
                 <div className="mt-4 border-t border-[#eadfd8] pt-3.5 dark:border-night-line">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <label htmlFor="discreet-remarks" className="text-[12.5px] font-semibold text-[#555] dark:text-[#d1c9c2]">
-                      Discreet Handling Review Note{" "}
+                      Legacy Discreet Request Note{" "}
                       <span className="font-normal text-[#888]">(required if rejecting discreet handling)</span>
                     </label>
                     {p.discreet_reviewed_at && (
@@ -674,7 +682,7 @@ export default function Verification() {
                     type="text"
                     value={discreetRemarks}
                     onChange={(e) => setDiscreetRemarks(e.target.value)}
-                    placeholder="e.g. Verified personal care item in video; discreet label approved."
+                    placeholder="e.g. Packaging and sealing verified."
                     className={`${inputCls} mb-3 bg-white dark:bg-night-panel`}
                   />
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -694,9 +702,6 @@ export default function Verification() {
                     >
                       <Icon name="circle-x" /> Reject Discreet Request
                     </button>
-                    <span className="text-[11.5px] text-[#777]">
-                      Approving discreet handling does not automatically verify the parcel. You must still verify the packing video below.
-                    </span>
                   </div>
                 </div>
               )}

@@ -18,6 +18,7 @@ export async function createUser({
   role,
   phone,
   shop_name,
+  shop_categories,
   zone,
   vehicle,
   plate_number,
@@ -28,13 +29,37 @@ export async function createUser({
 }) {
   const res = await api("/users", {
     method: "POST",
-    body: { name, email, password, role, phone, shop_name, zone, vehicle, plate_number, pickup_address, agency, rider_type, status },
+    body: {
+      name,
+      email,
+      password,
+      role,
+      phone,
+      shop_name,
+      shop_categories,
+      zone,
+      vehicle,
+      plate_number,
+      pickup_address,
+      agency,
+      rider_type,
+      status,
+    },
   });
   return {
     ...res.user,
     emailSent: Boolean(res.emailSent),
     emailError: res.emailError || null,
   };
+}
+
+// PATCH /api/users/:id/shop-categories (coordinator lang)
+export async function updateSellerShopCategories(userId, shop_categories) {
+  const res = await api(`/users/${encodeURIComponent(userId)}/shop-categories`, {
+    method: "PATCH",
+    body: { shop_categories },
+  });
+  return res.user;
 }
 
 // POST /api/users/:id/resend-credentials-email (coordinator lang)

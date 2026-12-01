@@ -9,6 +9,10 @@ const {
   getRoleLabel,
   purgeExpiredDeactivatedAccounts,
 } = require("../utils/accountLifecycle");
+const {
+  normalizeShopCategories,
+  validateShopCategories,
+} = require("../utils/shopCategories");
 
 function getLoginUrl() {
   const appUrl = (
@@ -27,6 +31,7 @@ async function ensureUserColumns() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_status VARCHAR(20) NOT NULL DEFAULT 'APPROVED';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(50);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_name VARCHAR(150);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS shop_categories JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS zone VARCHAR(100);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS vehicle VARCHAR(100);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS plate_number VARCHAR(50);
@@ -63,7 +68,7 @@ async function ensureUserColumns() {
 }
 
 const USER_FIELDS = `u.user_id, u.name, u.email, u.role, u.verification_status,
-                  u.phone, u.shop_name, u.zone, u.vehicle, u.plate_number,
+                  u.phone, u.shop_name, u.shop_categories, u.zone, u.vehicle, u.plate_number,
                   u.seller_code, u.pickup_address, u.rider_code, u.agency, u.rider_type,
                   u.deactivated_at, u.deactivated_by, du.name AS deactivated_by_name,
                   u.recovery_expires_at, u.reactivated_at, u.reactivated_by, ru.name AS reactivated_by_name,
@@ -193,7 +198,18 @@ async function createUser(req, res) {
       }
     }
 
+    let cleanShopCategories = [];
     if (role === "seller") {
+      const catValidation = validateShopCategories(req.body?.shop_categories, { required: true });
+      if (!catValidation.valid) {
+        return res.status(400).json({
+          success: false,
+          code: catValidation.code,
+          message: catValidation.message,
+        });
+      }
+      cleanShopCategories = catValidation.categories;
+
       if (cleanShop) {
         const [dupShop] = await pool.query(
           "SELECT user_id FROM users WHERE role = 'seller' AND LOWER(shop_name) = LOWER(?)",
@@ -231,9 +247,9 @@ async function createUser(req, res) {
     const riderCodeSql = role === "rider" ? "'RID-' || LPAD(nextval('rider_code_seq')::text, 4, '0')" : "NULL";
     const [result] = await pool.query(
       `INSERT INTO users
-       (name, email, password_hash, role, verification_status, phone, shop_name, zone, vehicle, plate_number, pickup_address, agency, rider_type, first_login, seller_code, rider_code)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ${sellerCodeSql}, ${riderCodeSql})`,
-      [cleanName, cleanEmail, passwordHash, role, verificationStatus, cleanPhone, cleanShop, cleanZone, cleanVehicle, cleanPlate, cleanPickup, cleanAgency, cleanRiderType]
+       (name, email, password_hash, role, verification_status, phone, shop_name, shop_categories, zone, vehicle, plate_number, pickup_address, agency, rider_type, first_login, seller_code, rider_code)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, TRUE, ${sellerCodeSql}, ${riderCodeSql})`,
+      [cleanName, cleanEmail, passwordHash, role, verificationStatus, cleanPhone, cleanShop, JSON.stringify(cleanShopCategories), cleanZone, cleanVehicle, cleanPlate, cleanPickup, cleanAgency, cleanRiderType]
     );
 
     const createdRow = result[0] || {};
@@ -271,6 +287,7 @@ async function createUser(req, res) {
         verification_status: verificationStatus,
         phone: cleanPhone,
         shop_name: cleanShop,
+        shop_categories: cleanShopCategories,
         zone: cleanZone,
         vehicle: cleanVehicle,
         plate_number: cleanPlate,
@@ -676,8 +693,79 @@ async function cleanupExpiredAccounts(req, res) {
   }
 }
 
+// PATCH /api/users/:id/shop-categories (Coordinator only)
+// Updates a Seller's assigned shop categories with strict server-side validation.
+// Changes apply ONLY to future parcel registrations; existing parcel records retain their original category.
+async function updateSellerShopCategories(req, res) {
+  try {
+    await ensureUserColumns();
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid seller account ID." });
+    }
+
+    const catValidation = validateShopCategories(req.body?.shop_categories, { required: true });
+    if (!catValidation.valid) {
+      return res.status(400).json({
+        success: false,
+        code: catValidation.code,
+        message: catValidation.message,
+      });
+    }
+
+    const [foundRows] = await pool.query(
+      `SELECT user_id, name, email, role, shop_name, shop_categories, seller_code, is_deleted
+         FROM users
+        WHERE user_id = ? AND role = 'seller'
+        LIMIT 1`,
+      [userId]
+    );
+    if (!foundRows.length || Boolean(foundRows[0].is_deleted)) {
+      return res.status(404).json({ success: false, message: "Seller account not found." });
+    }
+
+    const target = foundRows[0];
+    const previousCategories = normalizeShopCategories(target.shop_categories);
+    const nextCategories = catValidation.categories;
+
+    await rawPool.query(
+      `UPDATE users
+          SET shop_categories = $1::jsonb,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = $2`,
+      [JSON.stringify(nextCategories), userId]
+    );
+
+    await logAudit(req.user, {
+      category: "Accounts",
+      action: "Updated seller shop categories",
+      target: target.email || target.seller_code || String(userId),
+      detail: `${target.shop_name || target.name}: [${previousCategories.join(", ") || "None"}] -> [${nextCategories.join(", ")}] (applies to future parcels only)`,
+    });
+
+    const [updatedRows] = await pool.query(
+      `SELECT ${USER_FIELDS}
+         FROM users u
+         ${USER_JOINS}
+        WHERE u.user_id = ?
+        LIMIT 1`,
+      [userId]
+    );
+
+    return res.json({
+      success: true,
+      message: "Seller shop categories updated. Existing parcels retain their original category.",
+      shop_categories: nextCategories,
+      user: updatedRows[0] || { ...target, shop_categories: nextCategories },
+    });
+  } catch (error) {
+    console.error("updateSellerShopCategories error:", error);
+    return res.status(500).json({ success: false, message: "Failed to update seller shop categories." });
+  }
+}
+
 const MY_PROFILE_FIELDS = `user_id, name, email, role, verification_status,
-                  phone, avatar, shop_name, zone, vehicle, plate_number,
+                  phone, avatar, shop_name, shop_categories, zone, vehicle, plate_number,
                   seller_code, pickup_address, rider_code, agency, rider_type, created_at, updated_at`;
 
 // GET /api/users/me -> load the authenticated user's own profile from DB
@@ -864,6 +952,7 @@ module.exports = {
   reviewSeller,
   cleanupExpiredAccounts,
   updateSellerAccount,
+  updateSellerShopCategories,
   getMyProfile,
   updateMyProfile,
 };

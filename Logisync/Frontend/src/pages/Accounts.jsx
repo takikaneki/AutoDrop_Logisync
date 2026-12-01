@@ -21,6 +21,7 @@ import {
   validateMobileNumber,
 } from "../utils/phone.js";
 import Icon from "../components/Icon.jsx";
+import ShopCategorySelector from "../components/ShopCategorySelector.jsx";
 import { FilterSelect, SearchInput } from "../components/SearchFilterBar.jsx";
 
 const ROLES = [
@@ -33,6 +34,7 @@ const EMPTY = {
   email: "",
   phone: "",
   shop_name: "",
+  shop_categories: [],
   zone: "General",
   vehicle: "Motorcycle",
   agency: "",
@@ -93,6 +95,9 @@ export default function Accounts() {
     });
     if (phoneErr) er.phone = phoneErr;
     if (form.password.length < 8) er.password = "Password must be at least 8 characters.";
+    if (form.role === "seller" && (!Array.isArray(form.shop_categories) || form.shop_categories.length === 0)) {
+      er.shop_categories = "Select at least one shop category for this seller.";
+    }
     if (form.role === "rider" && !form.agency.trim()) {
       er.agency = "Enter the rider's assigned agency.";
     }
@@ -114,6 +119,7 @@ export default function Accounts() {
         role: form.role,
         phone: formattedPhone || undefined,
         shop_name: form.role === "seller" ? form.shop_name.trim() || undefined : undefined,
+        shop_categories: form.role === "seller" ? form.shop_categories : undefined,
         zone: form.role === "rider" ? form.zone.trim() || "General" : undefined,
         vehicle: form.role === "rider" ? form.vehicle.trim() || "Motorcycle" : undefined,
         agency: form.role === "rider" ? form.agency.trim() : undefined,
@@ -293,21 +299,34 @@ export default function Accounts() {
             </div>
 
             {form.role === "seller" && (
-              <div className="mb-4">
-                <label htmlFor="acc-shop" className={labelCls}>
-                  Shop / Store name (optional)
-                </label>
-                <input
-                  id="acc-shop"
-                  type="text"
-                  value={form.shop_name}
-                  onChange={set("shop_name")}
-                  placeholder="e.g. ABC Online Shop"
-                  maxLength={120}
-                  autoComplete="off"
-                  className={inputCls}
-                />
-              </div>
+              <>
+                <div className="mb-4">
+                  <label htmlFor="acc-shop" className={labelCls}>
+                    Shop / Store name (optional)
+                  </label>
+                  <input
+                    id="acc-shop"
+                    type="text"
+                    value={form.shop_name}
+                    onChange={set("shop_name")}
+                    placeholder="e.g. ABC Online Shop"
+                    maxLength={120}
+                    autoComplete="off"
+                    className={inputCls}
+                  />
+                </div>
+                <div className="mb-4">
+                  <ShopCategorySelector
+                    value={form.shop_categories}
+                    onChange={(cats) => {
+                      setForm((f) => ({ ...f, shop_categories: cats }));
+                      setErrors((er) => ({ ...er, shop_categories: undefined }));
+                      setApiError("");
+                    }}
+                    error={errors.shop_categories}
+                  />
+                </div>
+              </>
             )}
 
             {form.role === "rider" && (

@@ -28,14 +28,19 @@ export default function ParcelCreated({ parcel, onReset }) {
       : parcel.content_category
     : "Unspecified";
 
-  const discreetDisplay = parcel.discrete_item
-    ? `Yes — Pending Coordinator Review`
+  const isDiscreetParcel = Boolean(parcel.discrete_item) || parcel.content_category === "Discreet";
+
+  const discreetDisplay = isDiscreetParcel
+    ? "Yes — Exclusive Discreet Shop"
     : "No (Standard Handling)";
 
   return (
     <section className={`${panel} mx-auto max-w-4xl space-y-6 p-6 sm:p-7 max-[600px]:p-4`}>
       <Notice tone="success" icon="circle-check" role="status">
-        <strong>Parcel registered successfully.</strong> Next step: upload the packing video proof so the Coordinator can verify your parcel and declaration.
+        <strong>Parcel registered successfully.</strong>{" "}
+        {isDiscreetParcel
+          ? "Next step: upload a video showing ONLY the external packaging and sealing process (do not expose the actual product)."
+          : "Next step: upload the packing video proof so the Coordinator can verify your parcel and declaration."}
       </Notice>
 
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -56,19 +61,16 @@ export default function ParcelCreated({ parcel, onReset }) {
           ["Receiver", parcel.receiver_name],
           ["Address", address],
           ["Contact", parcel.receiver_contact],
-          ["Declared category", categoryDisplay],
-          ["Item description", parcel.contents],
-          ["Discreet handling requested", discreetDisplay],
-          ...(parcel.discrete_item && parcel.discreet_reason
-            ? [["Seller's explanation", parcel.discreet_reason]]
-            : []),
+          ["Shop category", categoryDisplay],
+          [isDiscreetParcel ? "General item description" : "Item description", parcel.contents],
+          ["Discreet privacy mode", discreetDisplay],
         ]}
       />
 
-      {parcel.discrete_item && (
-        <div className="rounded-xl border border-[#f5d0a9] bg-[#fff8f0] p-3.5 text-[12.5px] leading-relaxed text-[#8a4b14] dark:border-[#c97c10]/40 dark:bg-[#c97c10]/10 dark:text-[#f2c278]">
-          <Icon name="shield-check" className="mr-2 text-[#c97c10]" />
-          <strong>Discreet handling is pending Coordinator verification.</strong> Please upload a clear packing video showing the declared item ({categoryDisplay}) before sealing the parcel.
+      {isDiscreetParcel && (
+        <div className="rounded-xl border border-purple-200 bg-purple-50 p-3.5 text-[12.5px] leading-relaxed text-purple-900 dark:border-purple-500/30 dark:bg-purple-950/30 dark:text-purple-200">
+          <Icon name="shield-check" className="mr-2 text-purple-600 dark:text-purple-300" />
+          <strong>Discreet Parcel Video Proof Rule:</strong> Record <strong>only the external packaging and sealing process</strong>. Do <strong>not</strong> expose the actual product in the submitted video. Coordinators verify packaging and sealing evidence without requiring product disclosure.
         </div>
       )}
 

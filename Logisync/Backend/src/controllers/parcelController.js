@@ -20,8 +20,17 @@ const {
   validateVideoBuffer,
   validateDeliveryProofImage
 } = require("../middleware/upload");
+const {
+  STANDARD_SHOP_CATEGORIES,
+  DISCREET_CATEGORY,
+  VALID_SHOP_CATEGORIES,
+  normalizeShopCategories,
+  isDiscreetShopCategories
+} = require("../utils/shopCategories");
 
 const VALID_CONTENT_CATEGORIES = [
+  ...VALID_SHOP_CATEGORIES,
+  // Legacy categories preserved for existing/historical records
   "Clothing and Accessories",
   "Beauty and Personal Care",
   "Health and Wellness Products",
@@ -31,11 +40,88 @@ const VALID_CONTENT_CATEGORIES = [
   "Other"
 ];
 
-const DISCREET_ELIGIBLE_CATEGORIES = new Set([
-  "Clothing and Accessories",
-  "Personal or Intimate Products",
-  "Other"
-]);
+const DISCREET_ELIGIBLE_CATEGORIES = new Set([DISCREET_CATEGORY]);
+
+async function resolveSellerCategoryPolicy(sellerId, requestedCategory, requestedDiscrete = false) {
+  const [rows] = await pool.query(
+    "SELECT shop_categories FROM users WHERE user_id = ? LIMIT 1",
+    [sellerId]
+  );
+  const assignedCategories = normalizeShopCategories(rows[0]?.shop_categories);
+  const isDiscreetShop = isDiscreetShopCategories(assignedCategories);
+  const rawCat = String(requestedCategory || "").trim();
+
+  // 1. Exclusive Discreet Shop Seller
+  if (isDiscreetShop) {
+    if (rawCat && rawCat.toLowerCase() !== DISCREET_CATEGORY.toLowerCase()) {
+      return {
+        valid: false,
+        status: 400,
+        code: "CATEGORY_NOT_ALLOWED_FOR_SHOP",
+        message: "Your shop is exclusively assigned to the Discreet category. Parcels must be registered under Discreet."
+      };
+    }
+    return {
+      valid: true,
+      contentCategory: DISCREET_CATEGORY,
+      isDiscrete: true,
+      discreetStatus: "APPROVED",
+      discreetReason: "Exclusive Discreet shop category",
+      assignedCategories
+    };
+  }
+
+  // 2. Non-Discreet Seller cannot register Discreet parcels
+  if (rawCat.toLowerCase() === DISCREET_CATEGORY.toLowerCase() || Boolean(requestedDiscrete)) {
+    return {
+      valid: false,
+      status: 403,
+      code: "DISCREET_CATEGORY_FORBIDDEN",
+      message: "Your shop is not assigned to the Discreet category. Only exclusively Discreet shops may register discreet parcels."
+    };
+  }
+
+  // 3. Standard Seller with explicit assigned shop categories
+  if (assignedCategories.length > 0) {
+    const matched = assignedCategories.find((c) => c.toLowerCase() === rawCat.toLowerCase());
+    if (!matched) {
+      return {
+        valid: false,
+        status: 400,
+        code: "CATEGORY_NOT_ALLOWED_FOR_SHOP",
+        message: `Please select a category assigned to your shop (${assignedCategories.join(", ")}).`
+      };
+    }
+    return {
+      valid: true,
+      contentCategory: matched,
+      isDiscrete: false,
+      discreetStatus: "NOT_REQUESTED",
+      discreetReason: "",
+      assignedCategories
+    };
+  }
+
+  // 4. Legacy Seller with no shop_categories assigned yet: allow standard/legacy categories (never Discreet)
+  const legacyAllowed = VALID_CONTENT_CATEGORIES.filter((c) => c !== DISCREET_CATEGORY);
+  const matchedLegacy = legacyAllowed.find((c) => c.toLowerCase() === rawCat.toLowerCase());
+  if (!matchedLegacy) {
+    return {
+      valid: false,
+      status: 400,
+      code: "INVALID_CONTENT_CATEGORY",
+      message: `Please select a valid parcel content category (${STANDARD_SHOP_CATEGORIES.join(", ")}).`
+    };
+  }
+  return {
+    valid: true,
+    contentCategory: matchedLegacy,
+    isDiscrete: false,
+    discreetStatus: "NOT_REQUESTED",
+    discreetReason: "",
+    assignedCategories: []
+  };
+}
 
 const PROHIBITED_OR_HIGH_RISK_KEYWORDS = [
   "weapon",
@@ -597,14 +683,20 @@ async function createParcel(req, res) {
       });
     }
 
-    const cleanCategory = String(content_category || "").trim();
-    if (!VALID_CONTENT_CATEGORIES.includes(cleanCategory)) {
-      return res.status(400).json({
+    const categoryPolicy = await resolveSellerCategoryPolicy(
+      req.user.user_id,
+      content_category,
+      discrete_item
+    );
+    if (!categoryPolicy.valid) {
+      return res.status(categoryPolicy.status || 400).json({
         success: false,
-        message: "Please select a valid parcel content category."
+        code: categoryPolicy.code,
+        message: categoryPolicy.message
       });
     }
 
+    const cleanCategory = categoryPolicy.contentCategory;
     const cleanOtherCategoryDescription =
       cleanCategory === "Other" ? String(other_category_description || "").trim() : "";
 
@@ -615,16 +707,9 @@ async function createParcel(req, res) {
       });
     }
 
-    const isDiscrete =
-      Boolean(discrete_item) && DISCREET_ELIGIBLE_CATEGORIES.has(cleanCategory);
-    const cleanDiscreetReason = isDiscrete ? String(discreet_reason || "").trim() : "";
-
-    if (isDiscrete && cleanDiscreetReason.length < 10) {
-      return res.status(400).json({
-        success: false,
-        message: "Please provide a clear explanation (at least 10 characters) of why discreet handling is needed."
-      });
-    }
+    const isDiscrete = categoryPolicy.isDiscrete;
+    const cleanDiscreetReason = categoryPolicy.discreetReason || String(discreet_reason || "").trim();
+    const resolvedDiscreetStatus = categoryPolicy.discreetStatus;
 
     const transactionNumber = String(transaction_number || "").trim().toUpperCase();
     if (!isValidTransactionNumber(transactionNumber)) {
@@ -709,8 +794,8 @@ async function createParcel(req, res) {
       });
     }
 
-    // Discreet requests always start as PENDING_REVIEW so they never auto-approve a parcel
-    const discreetStatus = isDiscrete ? "PENDING_REVIEW" : "NOT_REQUESTED";
+    // Discreet status comes from the seller's assigned shop category policy
+    const discreetStatus = resolvedDiscreetStatus;
 
     const riskAssessment = evaluateDeclarationRisk({
       content_category: cleanCategory,
@@ -1342,14 +1427,20 @@ async function updateSellerParcel(req, res) {
       });
     }
 
-    const cleanCategory = String(content_category || "").trim();
-    if (!VALID_CONTENT_CATEGORIES.includes(cleanCategory)) {
-      return res.status(400).json({
+    const categoryPolicy = await resolveSellerCategoryPolicy(
+      req.user.user_id,
+      content_category,
+      discrete_item
+    );
+    if (!categoryPolicy.valid) {
+      return res.status(categoryPolicy.status || 400).json({
         success: false,
-        message: "Please select a valid parcel content category."
+        code: categoryPolicy.code,
+        message: categoryPolicy.message
       });
     }
 
+    const cleanCategory = categoryPolicy.contentCategory;
     const cleanOtherCategoryDescription =
       cleanCategory === "Other" ? String(other_category_description || "").trim() : "";
 
@@ -1360,16 +1451,9 @@ async function updateSellerParcel(req, res) {
       });
     }
 
-    const isDiscrete =
-      Boolean(discrete_item) && DISCREET_ELIGIBLE_CATEGORIES.has(cleanCategory);
-    const cleanDiscreetReason = isDiscrete ? String(discreet_reason || "").trim() : "";
-
-    if (isDiscrete && (cleanDiscreetReason.length < 10 || cleanDiscreetReason.length > 500)) {
-      return res.status(400).json({
-        success: false,
-        message: "Please provide a clear explanation (between 10 and 500 characters) of why discreet handling is needed."
-      });
-    }
+    const isDiscrete = categoryPolicy.isDiscrete;
+    const cleanDiscreetReason = categoryPolicy.discreetReason || String(discreet_reason || "").trim();
+    const resolvedDiscreetStatus = categoryPolicy.discreetStatus;
 
     const cleanReceiverName = String(receiver_name || "").trim().replace(/\s+/g, " ");
     if (cleanReceiverName.length < 2 || cleanReceiverName.length > 100) {
@@ -1464,7 +1548,7 @@ async function updateSellerParcel(req, res) {
 
     const isCod = Boolean(is_cod || String(payment_method || "").toUpperCase() === "COD");
     const resolvedPaymentMethod = isCod ? "COD" : "NON_COD";
-    const discreetStatus = isDiscrete ? "PENDING_REVIEW" : "NOT_REQUESTED";
+    const discreetStatus = resolvedDiscreetStatus;
 
     const riskAssessment = evaluateDeclarationRisk({
       content_category: cleanCategory,

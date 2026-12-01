@@ -4,7 +4,9 @@ import Topbar from "../components/Topbar.jsx";
 import { Avatar, ConfirmDialog, EmptyState, Modal, StatusBadge, TableSkeleton } from "../components/ui.jsx";
 import { Notice, StatCard, StatGrid } from "../components/portal.jsx";
 import { btnGhost, btnPrimary, inputCls, panel, stickyThead, tableScroll, td, th } from "../components/styles.js";
-import { createUser, listUsers, updateUserVerification } from "../services/userService.js";
+import { createUser, listUsers, updateSellerShopCategories, updateUserVerification } from "../services/userService.js";
+import ShopCategorySelector, { ShopCategoryBadges } from "../components/ShopCategorySelector.jsx";
+import { normalizeShopCategories } from "../utils/shopCategories.js";
 import { listParcels } from "../services/parcelService.js";
 import { logAction } from "../store/audit.js";
 import { toast } from "../store/toast.js";
@@ -40,6 +42,7 @@ const EMPTY_FORM = {
   sellerCode: "",
   name: "",
   shop_name: "",
+  shop_categories: [],
   email: "",
   phone: "",
   pickup_address: "",
@@ -165,6 +168,7 @@ export default function Sellers() {
         raw: u,
         name: u.name || "Unnamed Seller",
         shop: u.shop_name || u.name || "Seller Store",
+        shopCategories: normalizeShopCategories(u.shop_categories),
         email: u.email || "—",
         phone: u.phone || "",
         initials: getInitials(u.name),
@@ -206,6 +210,50 @@ export default function Sellers() {
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState(null);
 
+  // Edit assigned shop categories for an existing seller (applies to future parcels only)
+  const [editingCats, setEditingCats] = useState(false);
+  const [editCatsDraft, setEditCatsDraft] = useState([]);
+  const [editCatsError, setEditCatsError] = useState("");
+  const [savingCats, setSavingCats] = useState(false);
+
+  useEffect(() => {
+    setEditingCats(false);
+    setEditCatsError("");
+  }, [viewId]);
+
+  const startEditCategories = () => {
+    if (!current) return;
+    setEditCatsDraft(normalizeShopCategories(current.shopCategories));
+    setEditCatsError("");
+    setEditingCats(true);
+  };
+
+  const saveEditCategories = async () => {
+    if (!current) return;
+    if (!editCatsDraft.length) {
+      setEditCatsError("Please assign at least one shop category.");
+      return;
+    }
+    setSavingCats(true);
+    setEditCatsError("");
+    try {
+      const updatedUser = await updateSellerShopCategories(current.userId, editCatsDraft);
+      setRawSellers((prev) =>
+        prev.map((u) =>
+          u.user_id === current.userId
+            ? { ...u, shop_categories: updatedUser?.shop_categories || editCatsDraft }
+            : u
+        )
+      );
+      setEditingCats(false);
+      toast("Seller shop categories updated for future parcels.");
+    } catch (err) {
+      setEditCatsError(err?.message || "Failed to update shop categories.");
+    } finally {
+      setSavingCats(false);
+    }
+  };
+
   const setField = (key, value) => {
     setForm((f) => ({ ...f, [key]: value }));
     setFormError("");
@@ -234,6 +282,9 @@ export default function Sellers() {
     if (form.password.length < 8) {
       return setFormError("Assign a temporary password of at least 8 characters.");
     }
+    if (!Array.isArray(form.shop_categories) || form.shop_categories.length === 0) {
+      return setFormError("Please assign at least one shop category for this seller.");
+    }
 
     setSaving(true);
     try {
@@ -241,6 +292,7 @@ export default function Sellers() {
         role: "seller",
         name,
         shop_name: shop,
+        shop_categories: form.shop_categories,
         email,
         phone,
         pickup_address: null,
@@ -564,7 +616,12 @@ export default function Sellers() {
                         </div>
                       </div>
                     </td>
-                    <td className={td}>{s.shop}</td>
+                    <td className={td}>
+                      <span className="block font-medium text-[#333] dark:text-[#f1eeeb]">{s.shop}</span>
+                      <div className="mt-1">
+                        <ShopCategoryBadges categories={s.shopCategories} />
+                      </div>
+                    </td>
                     <td className={td}>
                       <span className="block break-all text-[13px]">{s.email}</span>
                       {s.phone && <small className="text-[11px] text-[#aaa]">{s.phone}</small>}
@@ -786,7 +843,54 @@ export default function Sellers() {
                   <dd className="min-w-0 break-words text-right font-semibold text-[#27364f] dark:text-[#f1eeeb]">{v}</dd>
                 </div>
               ))}
+              <div className="flex items-start justify-between gap-3 border-t border-[#eef0f4] pt-2 dark:border-night-line">
+                <dt className="shrink-0 text-[#888]">Categories</dt>
+                <dd className="min-w-0 text-right">
+                  <ShopCategoryBadges categories={current.shopCategories} />
+                  {!editingCats && (
+                    <button
+                      type="button"
+                      onClick={startEditCategories}
+                      className="ml-2 text-[11.5px] font-bold text-brand hover:underline"
+                    >
+                      Edit
+                    </button>
+                  )}
+                </dd>
+              </div>
             </dl>
+
+            {editingCats && (
+              <div className="mb-3.5 rounded-xl border border-[#ffe2d2] bg-[#fffaf7] p-3.5 dark:border-night-line dark:bg-night-head">
+                <ShopCategorySelector
+                  value={editCatsDraft}
+                  onChange={(cats) => {
+                    setEditCatsDraft(cats);
+                    setEditCatsError("");
+                  }}
+                  error={editCatsError}
+                  showFutureNote
+                />
+                <div className="mt-3 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={savingCats}
+                    onClick={() => setEditingCats(false)}
+                    className={`${btnGhost} !py-1.5 !text-[12px]`}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingCats}
+                    onClick={saveEditCategories}
+                    className={`${btnPrimary} !py-1.5 !text-[12px]`}
+                  >
+                    {savingCats ? "Saving..." : "Save Categories"}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <h4 className="mb-1.5 text-[13px] font-bold">Parcel history</h4>
             {current.counts.recent.length === 0 ? (
@@ -904,6 +1008,13 @@ export default function Sellers() {
                   placeholder="09XXXXXXXXX"
                 />
               </div>
+            </div>
+
+            <div className="mt-3">
+              <ShopCategorySelector
+                value={form.shop_categories}
+                onChange={(cats) => setField("shop_categories", cats)}
+              />
             </div>
 
             <div className="mt-3">

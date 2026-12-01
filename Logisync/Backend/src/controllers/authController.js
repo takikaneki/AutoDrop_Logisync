@@ -487,8 +487,9 @@ async function login(req, res) {
       /* non-fatal if audit_logs insert fails */
     }
 
-    // Rider classification (FM / LM) para sa role-based access sa frontend.
+    // Rider classification (FM / LM) & Seller shop categories para sa role-based access sa frontend.
     let riderInfo = {};
+    let sellerInfo = {};
     if (actualRole === "rider") {
       try {
         const [rr] = await pool.query(
@@ -503,6 +504,20 @@ async function login(req, res) {
       } catch {
         riderInfo = { rider_type: "LM" };
       }
+    } else if (actualRole === "seller") {
+      try {
+        const [sr] = await pool.query(
+          "SELECT shop_name, shop_categories, seller_code FROM users WHERE user_id = ?",
+          [user.user_id]
+        );
+        sellerInfo = {
+          shop_name: sr[0]?.shop_name || null,
+          shop_categories: Array.isArray(sr[0]?.shop_categories) ? sr[0].shop_categories : [],
+          seller_code: sr[0]?.seller_code || null,
+        };
+      } catch {
+        sellerInfo = { shop_categories: [] };
+      }
     }
 
     const home = actualRole === "seller" ? "/seller" : actualRole === "rider" ? "/rider" : "/dashboard";
@@ -515,6 +530,7 @@ async function login(req, res) {
       avatar: user.avatar || null,
       role: actualRole,
       ...riderInfo,
+      ...sellerInfo,
       terms_accepted: true,
       privacy_accepted: true,
       policy_version: appliedVersion,
@@ -542,6 +558,7 @@ async function me(req, res) {
     await ensurePolicySchema();
     const [rows] = await pool.query(
       `SELECT user_id, name, email, phone, avatar, role, rider_code, agency, rider_type,
+              shop_name, shop_categories, seller_code,
               terms_accepted, privacy_accepted, policy_version, terms_accepted_at
        FROM users
        WHERE user_id = ?`,

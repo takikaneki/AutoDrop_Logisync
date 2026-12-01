@@ -31,7 +31,13 @@ import {
 } from "../../utils/phone.js";
 import ParcelCreated from "../../components/parcels/ParcelCreated.jsx";
 import QrScanner from "../../components/qr/QrScanner.jsx";
-import { getUser } from "../../api.js";
+import { api, getUser, updateStoredUser } from "../../api.js";
+import {
+  DISCREET_CATEGORY,
+  STANDARD_SHOP_CATEGORIES,
+  isDiscreetShop,
+  normalizeShopCategories,
+} from "../../utils/shopCategories.js";
 import { compressImage } from "../../utils/image.js";
 import { formatSize } from "../../utils/format.js";
 import {
@@ -56,6 +62,12 @@ const STEPS = [
 ];
 
 const CATEGORY_ICONS = {
+  Clothes: "shirt",
+  Shoes: "tag",
+  Accessories: "sparkles",
+  Electronics: "smartphone",
+  Discreet: "shield-check",
+  // Legacy fallback icons
   "Clothing and Accessories": "shirt",
   "Beauty and Personal Care": "sparkles",
   "Health and Wellness Products": "heart-pulse",
@@ -67,7 +79,11 @@ const CATEGORY_ICONS = {
 
 export default function CreateParcel() {
   const customers = useCustomers();
-  const currentUserId = getUser()?.user_id ?? null;
+  const currentUser = getUser();
+  const currentUserId = currentUser?.user_id ?? null;
+  const [sellerShopCategories, setSellerShopCategories] = useState(() =>
+    normalizeShopCategories(currentUser?.shop_categories)
+  );
   const [values, setValues] = useState(EMPTY_PARCEL);
   const [errors, setErrors] = useState({});
   const [apiError, setApiError] = useState("");
@@ -146,10 +162,22 @@ export default function CreateParcel() {
       .catch(() => {});
   }, []);
 
-  // Retrieve seller's saved customers and existing parcels from the database on mount
+  // Retrieve seller's saved customers, latest shop categories, and existing parcels on mount
   useEffect(() => {
     fetchSellerCustomers().catch(() => {});
     loadSellerParcels();
+    api("/users/me")
+      .then((res) => {
+        const cats = normalizeShopCategories(res?.user?.shop_categories);
+        setSellerShopCategories(cats);
+        if (res?.user) {
+          updateStoredUser({
+            shop_categories: cats,
+            ...(res.user.shop_name ? { shop_name: res.user.shop_name } : {}),
+          });
+        }
+      })
+      .catch(() => {});
   }, [loadSellerParcels]);
 
   // Keep latestStateRef in sync for unmount / beforeunload / offline handlers
@@ -475,12 +503,61 @@ export default function CreateParcel() {
     return searchTreceBarangays(values.receiver_barangay);
   }, [values.receiver_barangay]);
 
-  const selectedCategoryMeta = useMemo(
-    () => CONTENT_CATEGORIES.find((c) => c.value === values.content_category) || null,
-    [values.content_category]
+  const isDiscreetSeller = useMemo(
+    () => isDiscreetShop(sellerShopCategories),
+    [sellerShopCategories]
   );
 
-  const canRequestDiscreet = Boolean(selectedCategoryMeta?.discreetTypical);
+  const availableCategoryOptions = useMemo(() => {
+    if (isDiscreetSeller) {
+      return CONTENT_CATEGORIES.filter((c) => c.value === DISCREET_CATEGORY);
+    }
+    const allowedSet = new Set(
+      sellerShopCategories.length > 0 ? sellerShopCategories : STANDARD_SHOP_CATEGORIES
+    );
+    return CONTENT_CATEGORIES.filter(
+      (c) => c.value !== DISCREET_CATEGORY && allowedSet.has(c.value)
+    );
+  }, [isDiscreetSeller, sellerShopCategories]);
+
+  // Keep parcel category aligned with the seller's assigned shop categories
+  useEffect(() => {
+    if (isDiscreetSeller) {
+      setValues((v) => {
+        if (v.content_category === DISCREET_CATEGORY && v.discrete_item === true) return v;
+        return {
+          ...v,
+          content_category: DISCREET_CATEGORY,
+          discrete_item: true,
+          discreet_reason: "",
+        };
+      });
+      return;
+    }
+
+    const allowedValues = availableCategoryOptions.map((c) => c.value);
+    setValues((v) => {
+      const currentValid = allowedValues.includes(v.content_category);
+      const nextCat = currentValid
+        ? v.content_category
+        : allowedValues.length === 1
+          ? allowedValues[0]
+          : "";
+      if (v.content_category === nextCat && v.discrete_item === false) return v;
+      return {
+        ...v,
+        content_category: nextCat,
+        discrete_item: false,
+        discreet_reason: "",
+      };
+    });
+  }, [isDiscreetSeller, availableCategoryOptions]);
+
+  const selectedCategoryMeta = useMemo(
+    () => availableCategoryOptions.find((c) => c.value === values.content_category) || null,
+    [availableCategoryOptions, values.content_category]
+  );
+
   const liveWarnings = useMemo(() => evaluateDeclarationFlags(values), [values]);
 
   // Live preview of full delivery address
@@ -1469,7 +1546,10 @@ export default function CreateParcel() {
                 <div>
                   <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                     <label htmlFor="contents" className="text-[12px] font-semibold text-[#666] dark:text-[#d1c9c2]">
-                      Parcel item description / contents <span className="text-brand">*</span>
+                      {isDiscreetSeller
+                        ? "General item category description"
+                        : "Parcel item description / contents"}{" "}
+                      <span className="text-brand">*</span>
                     </label>
                   </div>
                   <input
@@ -1478,11 +1558,20 @@ export default function CreateParcel() {
                     type="text"
                     value={values.contents}
                     onChange={onChange}
-                    placeholder="e.g. Cotton T-Shirt (Black, Medium)"
+                    placeholder={
+                      isDiscreetSeller
+                        ? "e.g. Personal wellness items, Hygiene essentials (general nature only)"
+                        : "e.g. Cotton T-Shirt (Black, Medium)"
+                    }
                     maxLength={255}
                     aria-invalid={!!errors.contents}
                     className={`${inputCls} ${errors.contents ? "!border-[#d94747]" : ""}`}
                   />
+                  {isDiscreetSeller && (
+                    <p className="mt-1 text-[11.5px] text-purple-700 dark:text-purple-300">
+                      Identify only the general nature of the parcel without revealing specific contents.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <div className="mb-1.5 flex items-center justify-between">
@@ -1523,89 +1612,101 @@ export default function CreateParcel() {
                   </label>
                 </div>
 
-                <button
-                  type="button"
-                  id="content_category"
-                  aria-labelledby="content_category_label"
-                  aria-haspopup="listbox"
-                  aria-expanded={categoryOpen}
-                  onClick={() => setCategoryOpen((v) => !v)}
-                  className={`flex h-[42px] w-full items-center justify-between rounded-lg border bg-white px-3 text-left text-[13px] text-ink outline-none transition focus:border-brand focus:ring-[3px] focus:ring-brand/10 dark:bg-night-head dark:text-[#f1eeeb] ${
-                    errors.content_category
-                      ? "!border-[#d94747]"
-                      : categoryOpen
-                      ? "border-brand ring-[3px] ring-brand/10"
-                      : "border-[#e5e5e5] dark:border-night-line"
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    {selectedCategoryMeta ? (
-                      <>
-                        <Icon name={CATEGORY_ICONS[selectedCategoryMeta.value] || "package"} className="text-brand shrink-0" />
-                        <strong className="truncate font-medium">{selectedCategoryMeta.label}</strong>
-                      </>
-                    ) : (
-                      <span className="text-[#999]">— Select parcel content category —</span>
-                    )}
-                  </span>
-                  <Icon name="chevron-down" className={`text-[11px] text-[#999] transition-transform ${categoryOpen ? "rotate-180 text-brand" : ""}`} />
-                </button>
+                {isDiscreetSeller ? (
+                  <div className="flex h-[42px] w-full items-center justify-between rounded-lg border border-purple-300 bg-purple-50/80 px-3 text-[13px] font-bold text-purple-900 dark:border-purple-500/40 dark:bg-purple-950/30 dark:text-purple-200">
+                    <span className="flex items-center gap-2">
+                      <Icon name="shield-check" className="text-purple-600 dark:text-purple-300" />
+                      <span>Discreet (Exclusive Shop Category)</span>
+                    </span>
+                    <Icon name="lock" className="text-xs text-purple-500" />
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      id="content_category"
+                      aria-labelledby="content_category_label"
+                      aria-haspopup="listbox"
+                      aria-expanded={categoryOpen}
+                      onClick={() => setCategoryOpen((v) => !v)}
+                      className={`flex h-[42px] w-full items-center justify-between rounded-lg border bg-white px-3 text-left text-[13px] text-ink outline-none transition focus:border-brand focus:ring-[3px] focus:ring-brand/10 dark:bg-night-head dark:text-[#f1eeeb] ${
+                        errors.content_category
+                          ? "!border-[#d94747]"
+                          : categoryOpen
+                          ? "border-brand ring-[3px] ring-brand/10"
+                          : "border-[#e5e5e5] dark:border-night-line"
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        {selectedCategoryMeta ? (
+                          <>
+                            <Icon name={CATEGORY_ICONS[selectedCategoryMeta.value] || "package"} className="text-brand shrink-0" />
+                            <strong className="truncate font-medium">{selectedCategoryMeta.label}</strong>
+                          </>
+                        ) : (
+                          <span className="text-[#999]">— Select shop category —</span>
+                        )}
+                      </span>
+                      <Icon name="chevron-down" className={`text-[11px] text-[#999] transition-transform ${categoryOpen ? "rotate-180 text-brand" : ""}`} />
+                    </button>
 
-                {categoryOpen && (
-                  <div
-                    role="listbox"
-                    aria-label="Parcel content categories"
-                    className="absolute left-0 right-0 top-[70px] z-50 max-h-72 overflow-y-auto rounded-2xl border border-brand/25 bg-white p-1.5 shadow-[0_18px_45px_rgba(238,77,45,0.12)] animate-popup dark:border-night-line dark:bg-night-panel"
-                  >
-                    <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#999]">
-                      Select parcel content category
-                    </div>
-                    {CONTENT_CATEGORIES.map((cat) => {
-                      const isSelected = values.content_category === cat.value;
-                      return (
-                        <button
-                          key={cat.value}
-                          type="button"
-                          role="option"
-                          aria-selected={isSelected}
-                          onClick={() => {
-                            onChange({ target: { name: "content_category", value: cat.value } });
-                            setCategoryOpen(false);
-                          }}
-                          className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${
-                            isSelected
-                              ? "bg-brand text-white shadow-sm"
-                              : "text-[#27364f] hover:bg-[#fff4ec] dark:text-[#f1eeeb] dark:hover:bg-night-head"
-                          }`}
-                        >
-                          <span
-                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                              isSelected
-                                ? "bg-white/20 text-white"
-                                : "bg-brand/10 text-brand dark:bg-brand/20"
-                            }`}
-                          >
-                            <Icon name={CATEGORY_ICONS[cat.value] || "package"} className="text-[14px]" />
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <span className="block truncate text-[13px] font-bold leading-snug">
-                              {cat.label}
-                            </span>
-                            <small
-                              className={`block truncate text-[11px] ${
-                                isSelected ? "text-white/85" : "text-[#888] dark:text-[#aaa]"
+                    {categoryOpen && (
+                      <div
+                        role="listbox"
+                        aria-label="Assigned shop categories"
+                        className="absolute left-0 right-0 top-[70px] z-50 max-h-72 overflow-y-auto rounded-2xl border border-brand/25 bg-white p-1.5 shadow-[0_18px_45px_rgba(238,77,45,0.12)] animate-popup dark:border-night-line dark:bg-night-panel"
+                      >
+                        <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#999]">
+                          Assigned shop categories
+                        </div>
+                        {availableCategoryOptions.map((cat) => {
+                          const isSelected = values.content_category === cat.value;
+                          return (
+                            <button
+                              key={cat.value}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                onChange({ target: { name: "content_category", value: cat.value } });
+                                setCategoryOpen(false);
+                              }}
+                              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${
+                                isSelected
+                                  ? "bg-brand text-white shadow-sm"
+                                  : "text-[#27364f] hover:bg-[#fff4ec] dark:text-[#f1eeeb] dark:hover:bg-night-head"
                               }`}
                             >
-                              {cat.subtitle}
-                            </small>
-                          </div>
-                          {isSelected && (
-                            <Icon name="check" className="text-[13px] text-white shrink-0 pr-1" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
+                              <span
+                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                                  isSelected
+                                    ? "bg-white/20 text-white"
+                                    : "bg-brand/10 text-brand dark:bg-brand/20"
+                                }`}
+                              >
+                                <Icon name={CATEGORY_ICONS[cat.value] || "package"} className="text-[14px]" />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <span className="block truncate text-[13px] font-bold leading-snug">
+                                  {cat.label}
+                                </span>
+                                <small
+                                  className={`block truncate text-[11px] ${
+                                    isSelected ? "text-white/85" : "text-[#888] dark:text-[#aaa]"
+                                  }`}
+                                >
+                                  {cat.subtitle}
+                                </small>
+                              </div>
+                              {isSelected && (
+                                <Icon name="check" className="text-[13px] text-white shrink-0 pr-1" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {errors.content_category && (
@@ -1637,102 +1738,27 @@ export default function CreateParcel() {
             </div>
             </div>
 
-            {/* 7. Discreet Handling Section */}
-            <div className="space-y-3 border-t border-[#f1f1f1] pt-4 dark:border-night-line">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="block text-[13px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
-                    Discreet Handling Requested
+            {/* 7. Discreet Shop Privacy & Video Verification Policy (only shown for Exclusive Discreet Sellers) */}
+            {isDiscreetSeller && (
+              <div className="rounded-xl border border-purple-200 bg-purple-50/90 p-4 text-[12.5px] text-purple-950 dark:border-purple-500/30 dark:bg-purple-950/30 dark:text-purple-100">
+                <div className="flex items-start gap-2.5">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-purple-600 text-white">
+                    <Icon name="shield-check" />
                   </span>
-                  <small className="text-[12px] text-[#777] dark:text-[#b8b0a8]">
-                    {canRequestDiscreet
-                      ? "Masks item details on rider views once approved."
-                      : "Available for Clothing or Personal Products only."}
-                  </small>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setDiscreetOption(false)}
-                  aria-pressed={!values.discrete_item}
-                  className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition ${
-                    !values.discrete_item
-                      ? "border border-brand bg-[#fff5ee] text-brand dark:bg-brand/15 dark:text-[#ffb58a]"
-                      : "border border-[#e5e5e5] bg-white text-[#666] hover:border-brand/50 dark:border-night-line dark:bg-night-head dark:text-[#d1c9c2]"
-                  }`}
-                >
-                  <span
-                    className={`flex h-4 w-4 items-center justify-center rounded-full border ${
-                      !values.discrete_item ? "border-brand bg-brand text-white" : "border-[#ccc]"
-                    }`}
-                  >
-                    {!values.discrete_item && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
-                  </span>
-                  No
-                </button>
-                <button
-                  type="button"
-                  disabled={!canRequestDiscreet}
-                  onClick={() => canRequestDiscreet && setDiscreetOption(true)}
-                  aria-pressed={values.discrete_item}
-                  className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                    values.discrete_item
-                      ? "border border-brand bg-brand text-white shadow-sm"
-                      : "border border-[#e5e5e5] bg-white text-[#666] hover:border-brand/50 dark:border-night-line dark:bg-night-head dark:text-[#d1c9c2]"
-                  }`}
-                >
-                  <span
-                    className={`flex h-4 w-4 items-center justify-center rounded-full border ${
-                      values.discrete_item ? "border-white bg-white text-brand" : "border-[#ccc]"
-                    }`}
-                  >
-                    {values.discrete_item && <span className="h-1.5 w-1.5 rounded-full bg-brand" />}
-                  </span>
-                  Yes
-                </button>
-              </div>
-
-              {canRequestDiscreet && values.discrete_item && (
-                <div className="space-y-3 rounded-xl border border-brand/30 bg-[#fff5ee] p-4 animate-popup dark:border-brand/40 dark:bg-brand/10">
-                  <div>
-                    <label htmlFor="discreet_reason" className="block text-[12px] font-bold text-brand">
-                      Reason for requesting discreet handling <span className="text-brand">*</span>
-                    </label>
-                    <p className="mt-0.5 text-[11.5px] text-[#888] dark:text-[#c4b9b0]">
-                      Explain why this parcel requires recipient privacy (e.g. personal health/intimate product, surprise gift). Vague or evasive answers will be rejected by the Coordinator.
-                    </p>
-                  </div>
-
-                  <textarea
-                    id="discreet_reason"
-                    name="discreet_reason"
-                    rows={3}
-                    value={values.discreet_reason}
-                    onChange={onChange}
-                    placeholder="e.g. Contains sensitive personal health/intimate hygiene items. Recipient requested discrete packaging and masked descriptions on delivery."
-                    maxLength={500}
-                    aria-invalid={!!errors.discreet_reason}
-                    className={`w-full rounded-xl border bg-white p-3 text-[13px] text-ink outline-none transition focus:border-brand focus:ring-[3px] focus:ring-brand/10 dark:bg-night-head dark:text-[#f1eeeb] ${
-                      errors.discreet_reason ? "!border-[#d94747]" : "border-brand/30 dark:border-night-line"
-                    }`}
-                  />
-
-                  <div className="flex items-center justify-between text-[11px] text-[#999]">
-                    <span className={errors.discreet_reason ? "text-[#d94747] font-semibold" : ""}>
-                      {errors.discreet_reason || "Minimum 10 characters required."}
-                    </span>
-                    <span>{values.discreet_reason.length}/500</span>
-                  </div>
-
-                  <div className="rounded-lg border border-amber-300/80 bg-amber-50 p-2.5 text-[12px] text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                    <Icon name="shield-check" className="mr-1.5 text-amber-600" />
-                    <strong>Coordinator Inspection Notice:</strong> Discreet handling only masks item names from rider view. You must still provide a complete packaging video proof. If contents conflict with the declaration, the parcel will be rejected.
+                  <div className="space-y-1">
+                    <strong className="block text-[13px] font-extrabold">
+                      Discreet Parcel Privacy &amp; Verification Policy
+                    </strong>
+                    <ul className="list-inside list-disc space-y-0.5 text-[12px] text-purple-900/90 dark:text-purple-200">
+                      <li>Enter only a <strong>general description</strong> of the item category — do not reveal specific contents.</li>
+                      <li>Your verification video must show <strong>only the external packaging and sealing process</strong>.</li>
+                      <li>Do <strong>not</strong> expose the actual product in the submitted video.</li>
+                      <li>Coordinators verify packaging and sealing evidence without requiring product disclosure; rider views keep parcel details masked.</li>
+                    </ul>
                   </div>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
             {/* Live Flag Warnings */}
             {liveWarnings.length > 0 && (

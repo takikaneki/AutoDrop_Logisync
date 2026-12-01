@@ -7,6 +7,7 @@ const {
   reviewSeller,
   cleanupExpiredAccounts,
   updateSellerAccount,
+  updateSellerShopCategories,
   getMyProfile,
   updateMyProfile
 } = require("../controllers/userController");
@@ -61,6 +62,19 @@ router.post(
   authenticateToken,
   authorizeRoles("coordinator"),
   cleanupExpiredAccounts
+);
+
+router.patch(
+  "/:id/shop-categories",
+  authenticateToken,
+  authorizeRoles("coordinator"),
+  updateSellerShopCategories
+);
+router.put(
+  "/:id/shop-categories",
+  authenticateToken,
+  authorizeRoles("coordinator"),
+  updateSellerShopCategories
 );
 
 router.patch(
