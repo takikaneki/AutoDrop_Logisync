@@ -2,6 +2,7 @@ const express = require("express");
 
 const {
   publicTrackParcel,
+  checkSellerTransactionNumber,
   listSellerCustomers,
   getParcelDraft,
   saveParcelDraft,
@@ -55,6 +56,9 @@ router.get("/draft", authenticateToken, authorizeRoles("seller"), getParcelDraft
 router.put("/draft", authenticateToken, authorizeRoles("seller"), saveParcelDraft);
 router.post("/draft", authenticateToken, authorizeRoles("seller"), saveParcelDraft);
 router.delete("/draft", authenticateToken, authorizeRoles("seller"), deleteParcelDraft);
+
+// Seller pre-registration QR scan / transaction duplicate check (ilagay bago ang "/:parcelId")
+router.post("/check-transaction", authenticateToken, authorizeRoles("seller"), checkSellerTransactionNumber);
 
 // Hanapin gamit ang transaction number (ilagay bago ang "/:parcelId")
 router.get("/by-transaction/:transactionNumber", authenticateToken, getParcelByTransaction);

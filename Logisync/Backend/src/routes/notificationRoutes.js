@@ -1,5 +1,5 @@
 const express = require("express");
-const { authenticateToken } = require("../middleware/auth");
+const { authenticateToken, authorizeRoles } = require("../middleware/auth");
 const {
   getPreferences,
   updatePreferences,
@@ -7,6 +7,10 @@ const {
   getPushStatus,
   subscribePush,
   unsubscribePush,
+  listDuplicateClaimAlerts,
+  getDuplicateClaimAlertDetail,
+  markDuplicateClaimAlertRead,
+  resolveDuplicateClaimAlert,
 } = require("../controllers/notificationController");
 
 const router = express.Router();
@@ -20,4 +24,11 @@ router.post("/push/subscribe", authenticateToken, subscribePush);
 router.post("/push/unsubscribe", authenticateToken, unsubscribePush);
 router.delete("/push/subscribe", authenticateToken, unsubscribePush);
 
+// Coordinator Duplicate Claim Alerts (persistent notifications & side-by-side review actions)
+router.get("/duplicate-claims", authenticateToken, authorizeRoles("coordinator"), listDuplicateClaimAlerts);
+router.get("/duplicate-claims/:alertId", authenticateToken, authorizeRoles("coordinator"), getDuplicateClaimAlertDetail);
+router.patch("/duplicate-claims/:alertId/read", authenticateToken, authorizeRoles("coordinator"), markDuplicateClaimAlertRead);
+router.post("/duplicate-claims/:alertId/resolve", authenticateToken, authorizeRoles("coordinator"), resolveDuplicateClaimAlert);
+
 module.exports = router;
+

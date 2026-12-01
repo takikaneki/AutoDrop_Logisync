@@ -407,6 +407,362 @@ async function createAnnouncement(req, res) {
   }
 }
 
+const RESOLUTION_MAP = {
+  OWNER_CONFIRMED: {
+    status: "RESOLVED_OWNER_CONFIRMED",
+    label: "Resolved: Original owner confirmed",
+  },
+  ORIGINAL_INVALID: {
+    status: "RESOLVED_ORIGINAL_INVALID",
+    label: "Resolved: Original registration invalid",
+  },
+  DISMISSED: {
+    status: "DISMISSED",
+    label: "Dismissed: Mistaken scan",
+  },
+};
+
+function formatDuplicateClaimAlertRow(row, currentCoordinatorId) {
+  const readBy = Array.isArray(row.read_by_coordinators) ? row.read_by_coordinators.map(Number) : [];
+  const isRead = Number.isFinite(Number(currentCoordinatorId)) && readBy.includes(Number(currentCoordinatorId));
+  return {
+    alertId: row.alert_id,
+    type: row.notification_type || "DUPLICATE_CLAIM_WARNING",
+    severity: row.severity || "HIGH",
+    transactionNumber: row.transaction_number,
+    originalParcelId: row.original_parcel_id,
+    originalSellerId: row.original_seller_id,
+    scanningSellerId: row.scanning_seller_id,
+    originalSellerName: row.original_seller_name || null,
+    originalSellerShop: row.original_seller_shop || null,
+    scanningSellerName: row.scanning_seller_name || null,
+    scanningSellerShop: row.scanning_seller_shop || null,
+    attemptCount: Number(row.attempt_count || 1),
+    firstAttemptAt: row.first_attempt_at,
+    lastAttemptAt: row.last_attempt_at,
+    attemptTimestamps: Array.isArray(row.attempt_timestamps) ? row.attempt_timestamps : [],
+    title: row.title || "Possible duplicate claim detected",
+    body: row.body,
+    status: row.status || "UNRESOLVED",
+    resolutionLabel: row.resolution_label || null,
+    resolutionRemarks: row.resolution_remarks || null,
+    resolvedBy: row.resolved_by || null,
+    resolvedByName: row.resolved_by_name || null,
+    resolvedAt: row.resolved_at || null,
+    read: isRead,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+// GET /api/notifications/duplicate-claims (Coordinator only)
+async function listDuplicateClaimAlerts(req, res) {
+  try {
+    await guaranteeSchema();
+    const coordId = Number(req.user.user_id);
+    const [rows] = await pool.query(
+      `SELECT
+         a.*,
+         orig.name AS original_seller_name,
+         orig.shop_name AS original_seller_shop,
+         scan.name AS scanning_seller_name,
+         scan.shop_name AS scanning_seller_shop
+       FROM duplicate_claim_alerts a
+       LEFT JOIN users orig ON orig.user_id = a.original_seller_id
+       LEFT JOIN users scan ON scan.user_id = a.scanning_seller_id
+       ORDER BY (CASE WHEN a.status = 'UNRESOLVED' THEN 0 ELSE 1 END) ASC,
+                a.last_attempt_at DESC
+       LIMIT 100`
+    );
+
+    const alerts = (rows || []).map((row) => formatDuplicateClaimAlertRow(row, coordId));
+    const unresolvedCount = alerts.filter((a) => a.status === "UNRESOLVED").length;
+
+    return res.json({
+      success: true,
+      unresolvedCount,
+      alerts,
+    });
+  } catch (error) {
+    console.error("listDuplicateClaimAlerts error:", error);
+    return res.status(500).json({ success: false, message: "Failed to load duplicate claim alerts." });
+  }
+}
+
+// GET /api/notifications/duplicate-claims/:alertId (Coordinator only — side-by-side review payload)
+async function getDuplicateClaimAlertDetail(req, res) {
+  try {
+    await guaranteeSchema();
+    const alertId = Number(req.params.alertId);
+    if (!Number.isInteger(alertId) || alertId <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid duplicate claim alert ID." });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT
+         a.*,
+         orig.name AS original_seller_name,
+         orig.shop_name AS original_seller_shop,
+         orig.email AS original_seller_email,
+         orig.phone AS original_seller_phone,
+         scan.name AS scanning_seller_name,
+         scan.shop_name AS scanning_seller_shop,
+         scan.email AS scanning_seller_email,
+         scan.phone AS scanning_seller_phone
+       FROM duplicate_claim_alerts a
+       LEFT JOIN users orig ON orig.user_id = a.original_seller_id
+       LEFT JOIN users scan ON scan.user_id = a.scanning_seller_id
+       WHERE a.alert_id = ?
+       LIMIT 1`,
+      [alertId]
+    );
+
+    if (!rows.length) {
+      return res.status(404).json({ success: false, message: "Duplicate claim alert not found." });
+    }
+
+    const row = rows[0];
+    let parcel = null;
+    let videos = [];
+
+    if (row.original_parcel_id) {
+      const [parcelRows] = await pool.query(
+        `SELECT parcel_id, transaction_number, seller_id, receiver_name, contents,
+                content_category, status, verification_status, delivery_status,
+                released_transaction_at, created_at, updated_at
+           FROM parcels
+          WHERE parcel_id = ?
+          LIMIT 1`,
+        [row.original_parcel_id]
+      );
+      parcel = parcelRows[0] || null;
+    }
+
+    if (!parcel) {
+      const [fallbackRows] = await pool.query(
+        `SELECT parcel_id, transaction_number, seller_id, receiver_name, contents,
+                content_category, status, verification_status, delivery_status,
+                released_transaction_at, created_at, updated_at
+           FROM parcels
+          WHERE UPPER(BTRIM(transaction_number)) = ?
+            AND seller_id = ?
+          ORDER BY created_at DESC
+          LIMIT 1`,
+        [String(row.transaction_number || "").toUpperCase(), row.original_seller_id]
+      );
+      parcel = fallbackRows[0] || null;
+    }
+
+    if (parcel?.parcel_id) {
+      const [videoRows] = await pool.query(
+        `SELECT video_id, parcel_id, file_name, file_size, mime_type, uploaded_at
+           FROM video_proofs
+          WHERE parcel_id = ?
+          ORDER BY uploaded_at DESC`,
+        [parcel.parcel_id]
+      );
+      videos = videoRows || [];
+    }
+
+    return res.json({
+      success: true,
+      alert: formatDuplicateClaimAlertRow(row, req.user.user_id),
+      originalRegistration: {
+        sellerId: row.original_seller_id,
+        sellerName: row.original_seller_name || `Seller #${row.original_seller_id}`,
+        shopName: row.original_seller_shop || null,
+        email: row.original_seller_email || null,
+        phone: row.original_seller_phone || null,
+        parcel,
+        videos,
+      },
+      duplicateAttempt: {
+        sellerId: row.scanning_seller_id,
+        sellerName: row.scanning_seller_name || `Seller #${row.scanning_seller_id}`,
+        shopName: row.scanning_seller_shop || null,
+        email: row.scanning_seller_email || null,
+        phone: row.scanning_seller_phone || null,
+        attemptCount: Number(row.attempt_count || 1),
+        firstAttemptAt: row.first_attempt_at,
+        lastAttemptAt: row.last_attempt_at,
+        attemptTimestamps: Array.isArray(row.attempt_timestamps) ? row.attempt_timestamps : [],
+      },
+    });
+  } catch (error) {
+    console.error("getDuplicateClaimAlertDetail error:", error);
+    return res.status(500).json({ success: false, message: "Failed to load duplicate claim review details." });
+  }
+}
+
+// PATCH /api/notifications/duplicate-claims/:alertId/read (Coordinator only — persists read state without deleting)
+async function markDuplicateClaimAlertRead(req, res) {
+  try {
+    await guaranteeSchema();
+    const alertId = Number(req.params.alertId);
+    const coordId = Number(req.user.user_id);
+    if (!Number.isInteger(alertId) || alertId <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid duplicate claim alert ID." });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT alert_id, read_by_coordinators FROM duplicate_claim_alerts WHERE alert_id = ? LIMIT 1`,
+      [alertId]
+    );
+    if (!rows.length) {
+      return res.status(404).json({ success: false, message: "Duplicate claim alert not found." });
+    }
+
+    const current = Array.isArray(rows[0].read_by_coordinators)
+      ? rows[0].read_by_coordinators.map(Number)
+      : [];
+    if (!current.includes(coordId)) {
+      current.push(coordId);
+      await rawPool.query(
+        `UPDATE duplicate_claim_alerts
+            SET read_by_coordinators = $1::jsonb, updated_at = CURRENT_TIMESTAMP
+          WHERE alert_id = $2`,
+        [JSON.stringify(current), alertId]
+      );
+    }
+
+    return res.json({ success: true, alertId, read: true });
+  } catch (error) {
+    console.error("markDuplicateClaimAlertRead error:", error);
+    return res.status(500).json({ success: false, message: "Failed to mark alert as read." });
+  }
+}
+
+// POST /api/notifications/duplicate-claims/:alertId/resolve (Coordinator only — persists resolution without deleting)
+// Intentionally does NOT create any Activity Log entry per user instruction.
+async function resolveDuplicateClaimAlert(req, res) {
+  let client;
+  try {
+    await guaranteeSchema();
+    const alertId = Number(req.params.alertId);
+    const actionKey = String(req.body?.action || "").trim().toUpperCase();
+    const remarks = String(req.body?.remarks || "").trim();
+
+    if (!Number.isInteger(alertId) || alertId <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid duplicate claim alert ID." });
+    }
+
+    const resolution = RESOLUTION_MAP[actionKey];
+    if (!resolution) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid action. Choose OWNER_CONFIRMED, ORIGINAL_INVALID, or DISMISSED.",
+      });
+    }
+
+    if (remarks.length < 3 || remarks.length > 500) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a short remark (3–500 characters) explaining your decision.",
+      });
+    }
+
+    client = await rawPool.connect();
+    await client.query("BEGIN");
+
+    const alertRes = await client.query(
+      `SELECT * FROM duplicate_claim_alerts WHERE alert_id = $1 FOR UPDATE`,
+      [alertId]
+    );
+    if (!alertRes.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ success: false, message: "Duplicate claim alert not found." });
+    }
+
+    const alert = alertRes.rows[0];
+    if (alert.status !== "UNRESOLVED") {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        success: false,
+        message: `This alert was already marked as "${alert.resolution_label || alert.status}".`,
+      });
+    }
+
+    let releasedParcelId = null;
+    if (actionKey === "ORIGINAL_INVALID") {
+      // Reject Seller A's registration and release the transaction number so the rightful Seller can register it
+      const targetParcelId = alert.original_parcel_id;
+      if (targetParcelId) {
+        const upd = await client.query(
+          `UPDATE parcels
+              SET status = 'REJECTED',
+                  verification_status = 'REJECTED',
+                  released_transaction_at = CURRENT_TIMESTAMP,
+                  updated_at = CURRENT_TIMESTAMP
+            WHERE parcel_id = $1
+              AND released_transaction_at IS NULL
+          RETURNING parcel_id`,
+          [targetParcelId]
+        );
+        releasedParcelId = upd.rows[0]?.parcel_id || null;
+      } else {
+        const upd = await client.query(
+          `UPDATE parcels
+              SET status = 'REJECTED',
+                  verification_status = 'REJECTED',
+                  released_transaction_at = CURRENT_TIMESTAMP,
+                  updated_at = CURRENT_TIMESTAMP
+            WHERE UPPER(BTRIM(transaction_number)) = $1
+              AND seller_id = $2
+              AND released_transaction_at IS NULL
+          RETURNING parcel_id`,
+          [String(alert.transaction_number || "").toUpperCase(), alert.original_seller_id]
+        );
+        releasedParcelId = upd.rows[0]?.parcel_id || null;
+      }
+    }
+
+    const coordId = Number(req.user.user_id);
+    const coordName = String(req.user.name || "Coordinator").trim().slice(0, 100);
+    const readBy = Array.isArray(alert.read_by_coordinators)
+      ? Array.from(new Set([...alert.read_by_coordinators.map(Number), coordId]))
+      : [coordId];
+
+    const updatedAlertRes = await client.query(
+      `UPDATE duplicate_claim_alerts
+          SET status = $1,
+              resolution_label = $2,
+              resolution_remarks = $3,
+              resolved_by = $4,
+              resolved_by_name = $5,
+              resolved_at = CURRENT_TIMESTAMP,
+              read_by_coordinators = $6::jsonb,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE alert_id = $7
+      RETURNING *`,
+      [
+        resolution.status,
+        resolution.label,
+        remarks,
+        coordId,
+        coordName,
+        JSON.stringify(readBy),
+        alertId,
+      ]
+    );
+
+    await client.query("COMMIT");
+
+    return res.json({
+      success: true,
+      message: `${resolution.label}.`,
+      transactionReleased: actionKey === "ORIGINAL_INVALID",
+      releasedParcelId,
+      alert: formatDuplicateClaimAlertRow(updatedAlertRes.rows[0], coordId),
+    });
+  } catch (error) {
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    console.error("resolveDuplicateClaimAlert error:", error);
+    return res.status(500).json({ success: false, message: "Failed to update duplicate claim alert." });
+  } finally {
+    if (client) client.release();
+  }
+}
+
 module.exports = {
   DEFAULT_PREFERENCES,
   getPreferences,
@@ -417,5 +773,9 @@ module.exports = {
   unsubscribePush,
   listAnnouncements,
   createAnnouncement,
+  listDuplicateClaimAlerts,
+  getDuplicateClaimAlertDetail,
+  markDuplicateClaimAlertRead,
+  resolveDuplicateClaimAlert,
 };
 

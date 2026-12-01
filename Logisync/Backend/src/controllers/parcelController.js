@@ -12,6 +12,10 @@ try {
 }
 const { pool, rawPool } = require("../config/database");
 const { logAudit } = require("../utils/audit");
+const {
+  ensureDuplicateClaimSchema,
+  recordDuplicateClaimAlert
+} = require("../utils/duplicateClaimAlerts");
 
 const VALID_CONTENT_CATEGORIES = [
   "Clothing and Accessories",
@@ -737,8 +741,13 @@ async function createParcel(req, res) {
       }
     }
 
+    await ensureDuplicateClaimSchema();
+
     const [existing] = await pool.query(
-      "SELECT * FROM parcels WHERE UPPER(transaction_number) = ?",
+      `SELECT * FROM parcels
+        WHERE UPPER(BTRIM(transaction_number)) = ?
+          AND released_transaction_at IS NULL
+        LIMIT 1`,
       [transactionNumber]
     );
 
@@ -767,12 +776,28 @@ async function createParcel(req, res) {
       if (isMine) {
         return res.status(409).json({
           success: false,
-          message: `You have already registered a parcel with this transaction number (${transactionNumber}). Duplicate submissions are not allowed.`
+          code: "DUPLICATE_OWN_PARCEL",
+          message: "You already registered this parcel.",
+          parcelId: existingParcel.parcel_id,
+          transactionNumber: existingParcel.transaction_number,
+          link: `/seller/parcels/${encodeURIComponent(existingParcel.parcel_id)}`
         });
       }
+
+      // Different Seller submitted an already-registered transaction number:
+      // Reject cleanly with generic message (zero original Seller leakage) and alert all active Coordinators.
+      await recordDuplicateClaimAlert({
+        transactionNumber,
+        originalParcel: existingParcel,
+        scanningSellerId: req.user.user_id
+      }).catch((alertErr) => {
+        console.error("createParcel duplicate claim alert error:", alertErr?.message || alertErr);
+      });
+
       return res.status(409).json({
         success: false,
-        message: "This transaction number is already registered in the system."
+        code: "DUPLICATE_OTHER_SELLER",
+        message: "This transaction number is already registered. Please contact the Coordinator if you believe this is an error."
       });
     }
 
@@ -928,11 +953,123 @@ async function createParcel(req, res) {
         : null
     });
   } catch (error) {
+    // Handle concurrent race condition enforced by uq_parcels_active_transaction_number (PostgreSQL 23505)
+    if (error && error.code === "23505") {
+      try {
+        const txnNorm = String(req.body?.transaction_number || "").trim().toUpperCase();
+        const [winnerRows] = await pool.query(
+          `SELECT parcel_id, transaction_number, seller_id
+             FROM parcels
+            WHERE UPPER(BTRIM(transaction_number)) = ?
+              AND released_transaction_at IS NULL
+            LIMIT 1`,
+          [txnNorm]
+        );
+        if (winnerRows.length > 0) {
+          const winner = winnerRows[0];
+          if (Number(winner.seller_id) === Number(req.user.user_id)) {
+            return res.status(409).json({
+              success: false,
+              code: "DUPLICATE_OWN_PARCEL",
+              message: "You already registered this parcel.",
+              parcelId: winner.parcel_id,
+              transactionNumber: winner.transaction_number,
+              link: `/seller/parcels/${encodeURIComponent(winner.parcel_id)}`
+            });
+          }
+          await recordDuplicateClaimAlert({
+            transactionNumber: txnNorm,
+            originalParcel: winner,
+            scanningSellerId: req.user.user_id
+          }).catch((alertErr) => {
+            console.error("createParcel race-condition duplicate alert error:", alertErr?.message || alertErr);
+          });
+          return res.status(409).json({
+            success: false,
+            code: "DUPLICATE_OTHER_SELLER",
+            message: "This transaction number is already registered. Please contact the Coordinator if you believe this is an error."
+          });
+        }
+      } catch (raceErr) {
+        console.error("createParcel 23505 recovery error:", raceErr);
+      }
+    }
+
     console.error(error);
 
     res.status(500).json({
       success: false,
       message: "Failed to register parcel."
+    });
+  }
+}
+
+// POST /api/parcels/check-transaction (Seller-only pre-registration QR scan / manual check)
+async function checkSellerTransactionNumber(req, res) {
+  try {
+    await ensureDuplicateClaimSchema();
+    const rawTxn = String(req.body?.transaction_number || req.body?.transactionNumber || "")
+      .trim()
+      .toUpperCase();
+
+    if (!isValidTransactionNumber(rawTxn)) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_TRANSACTION_NUMBER",
+        message: "Invalid transaction number. Must be PH followed by 10 digits and 1 uppercase letter (e.g. PH1234567890A), or PH followed by 12 digits (e.g. PH123456789012)."
+      });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT parcel_id, transaction_number, seller_id, status
+         FROM parcels
+        WHERE UPPER(BTRIM(transaction_number)) = ?
+          AND released_transaction_at IS NULL
+        LIMIT 1`,
+      [rawTxn]
+    );
+
+    if (rows.length === 0) {
+      return res.json({
+        success: true,
+        available: true,
+        transactionNumber: rawTxn
+      });
+    }
+
+    const existing = rows[0];
+    if (Number(existing.seller_id) === Number(req.user.user_id)) {
+      return res.status(409).json({
+        success: false,
+        available: false,
+        code: "DUPLICATE_OWN_PARCEL",
+        message: "You already registered this parcel.",
+        parcelId: existing.parcel_id,
+        transactionNumber: existing.transaction_number,
+        link: `/seller/parcels/${encodeURIComponent(existing.parcel_id)}`
+      });
+    }
+
+    // Different Seller scanned an existing transaction number -> persist alert + notify Coordinators
+    await recordDuplicateClaimAlert({
+      transactionNumber: rawTxn,
+      originalParcel: existing,
+      scanningSellerId: req.user.user_id
+    }).catch((alertErr) => {
+      console.error("checkSellerTransactionNumber alert error:", alertErr?.message || alertErr);
+    });
+
+    return res.status(409).json({
+      success: false,
+      available: false,
+      code: "DUPLICATE_OTHER_SELLER",
+      message: "This transaction number is already registered. Please contact the Coordinator if you believe this is an error."
+    });
+  } catch (error) {
+    console.error("checkSellerTransactionNumber error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to verify transaction number right now."
     });
   }
 }
@@ -972,8 +1109,11 @@ async function getParcelForRole(req, res) {
           AND sc.normalized_name = LOWER(REGEXP_REPLACE(BTRIM(COALESCE(p.receiver_name, '')), '\\s+', ' ', 'g'))
          WHERE UPPER(BTRIM(p.parcel_id)) = UPPER(BTRIM(?))
             OR UPPER(BTRIM(COALESCE(p.transaction_number, ''))) = UPPER(BTRIM(?))
+         ORDER BY CASE WHEN UPPER(BTRIM(p.parcel_id)) = UPPER(BTRIM(?)) THEN 0 ELSE 1 END,
+                  (p.released_transaction_at IS NULL) DESC,
+                  p.created_at DESC
          LIMIT 1`,
-        [key, key]
+        [key, key, key]
       );
     } catch {
       [rows] = await pool.query(
@@ -982,8 +1122,10 @@ async function getParcelForRole(req, res) {
          JOIN users u ON p.seller_id = u.user_id
          WHERE UPPER(BTRIM(p.parcel_id)) = UPPER(BTRIM(?))
             OR UPPER(BTRIM(COALESCE(p.transaction_number, ''))) = UPPER(BTRIM(?))
+         ORDER BY CASE WHEN UPPER(BTRIM(p.parcel_id)) = UPPER(BTRIM(?)) THEN 0 ELSE 1 END,
+                  p.created_at DESC
          LIMIT 1`,
-        [key, key]
+        [key, key, key]
       );
     }
 
@@ -2441,8 +2583,11 @@ async function getParcelByTransaction(req, res) {
        FROM parcels
        WHERE UPPER(BTRIM(COALESCE(transaction_number, ''))) = UPPER(BTRIM(?))
           OR UPPER(BTRIM(parcel_id)) = UPPER(BTRIM(?))
+       ORDER BY CASE WHEN UPPER(BTRIM(parcel_id)) = UPPER(BTRIM(?)) THEN 0 ELSE 1 END,
+                (released_transaction_at IS NULL) DESC,
+                created_at DESC
        LIMIT 1`,
-      [transactionNumber, transactionNumber]
+      [transactionNumber, transactionNumber, transactionNumber]
     );
 
     if (!rows.length || (req.user.role === "seller" && Number(rows[0].seller_id) !== Number(req.user.user_id))) {
@@ -2474,8 +2619,11 @@ async function loadRiderParcel(req, res) {
        FROM parcels
        WHERE UPPER(BTRIM(parcel_id)) = UPPER(BTRIM(?))
           OR UPPER(BTRIM(COALESCE(transaction_number, ''))) = UPPER(BTRIM(?))
+       ORDER BY CASE WHEN UPPER(BTRIM(parcel_id)) = UPPER(BTRIM(?)) THEN 0 ELSE 1 END,
+                (released_transaction_at IS NULL) DESC,
+                created_at DESC
        LIMIT 1`,
-      [key, key]
+      [key, key, key]
     );
   } catch {
     [rows] = await pool.query(
@@ -2483,8 +2631,10 @@ async function loadRiderParcel(req, res) {
        FROM parcels
        WHERE UPPER(BTRIM(parcel_id)) = UPPER(BTRIM(?))
           OR UPPER(BTRIM(COALESCE(transaction_number, ''))) = UPPER(BTRIM(?))
+       ORDER BY CASE WHEN UPPER(BTRIM(parcel_id)) = UPPER(BTRIM(?)) THEN 0 ELSE 1 END,
+                created_at DESC
        LIMIT 1`,
-      [key, key]
+      [key, key, key]
     );
   }
   if (!rows.length) {
@@ -4916,6 +5066,7 @@ async function publicTrackParcel(req, res) {
 
 module.exports = {
   publicTrackParcel,
+  checkSellerTransactionNumber,
   listSellerCustomers,
   getParcelDraft,
   saveParcelDraft,

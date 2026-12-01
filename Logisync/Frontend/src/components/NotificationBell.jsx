@@ -21,6 +21,7 @@ const tones = {
   blue: "bg-[#eaf3ff] text-[#4285c5]",
   green: "bg-[#eaf8ef] text-[#29945a]",
   red: "bg-[#fff0f0] text-[#d94747]",
+  amber: "bg-[#fef3c7] text-[#b45309]",
 };
 
 const tabs = [
@@ -179,12 +180,19 @@ export default function NotificationBell() {
                 <span>{online ? "No notifications here yet." : "You're offline. Notifications will refresh when reconnected."}</span>
               </div>
             ) : (
-              list.map((n) => (
+              list.map((n) => {
+                const isDup = n.type === "DUPLICATE_CLAIM_WARNING";
+                const isUnresolvedDup = isDup && String(n.alertStatus || "UNRESOLVED") === "UNRESOLVED";
+                return (
                 <button
                   key={n.id}
                   onClick={() => openItem(n)}
                   className={`w-full flex items-start gap-3 px-4 py-3 text-left border-b border-[#f6f6f6] hover:bg-[#fff7f2] dark:border-night-line dark:hover:bg-night-line ${
-                    n.read ? "" : "bg-[#fffaf7] dark:bg-night-head"
+                    isUnresolvedDup
+                      ? "bg-red-50/75 border-l-4 border-l-red-500 dark:bg-red-950/25"
+                      : n.read
+                      ? ""
+                      : "bg-[#fffaf7] dark:bg-night-head"
                   }`}
                 >
                   <span
@@ -195,7 +203,19 @@ export default function NotificationBell() {
                     <Icon name={n.icon} />
                   </span>
                   <span className="flex-1 min-w-0">
-                    <strong className="block text-[13px] leading-snug">{n.title}</strong>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <strong className="text-[13px] leading-snug">{n.title}</strong>
+                      {isDup && (
+                        <span className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase ${isUnresolvedDup ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>
+                          {isUnresolvedDup ? "HIGH" : "Reviewed"}
+                        </span>
+                      )}
+                      {isDup && n.attemptCount > 1 && (
+                        <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-amber-800">
+                          {n.attemptCount}×
+                        </span>
+                      )}
+                    </span>
                     <span className="block mt-0.5 text-[12px] truncate text-[#888]">{n.text}</span>
                     <small className="block mt-1 text-[11px] text-[#aaa]">{timeAgo(n.ts)}</small>
                   </span>
@@ -203,7 +223,8 @@ export default function NotificationBell() {
                     <span className="mt-1.5 w-2 h-2 shrink-0 rounded-full bg-brand" />
                   )}
                 </button>
-              ))
+                );
+              })
             )}
           </div>
 

@@ -20,7 +20,34 @@ self.addEventListener("push", (event) => {
     return;
   }
 
-  if (!payload || payload.type !== "hub_announcement") {
+  if (!payload) return;
+
+  if (payload.type === "duplicate_claim_warning") {
+    const title = payload.title || "Possible duplicate claim detected";
+    const body = payload.body || "A duplicate transaction number scan requires Coordinator review.";
+    const alertId = payload.alertId || null;
+    const tag = alertId ? `logisync-duplicate-claim-${alertId}` : "logisync-duplicate-claim";
+    const reviewUrl = payload.url || (alertId ? `/notifications/duplicate-claims/${alertId}` : "/notifications");
+
+    event.waitUntil(
+      self.registration.showNotification(title, {
+        body,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        tag,
+        renotify: true,
+        requireInteraction: true,
+        data: {
+          type: "duplicate_claim_warning",
+          url: reviewUrl,
+          alertId,
+        },
+      })
+    );
+    return;
+  }
+
+  if (payload.type !== "hub_announcement") {
     return;
   }
 

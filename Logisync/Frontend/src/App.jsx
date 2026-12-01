@@ -11,6 +11,7 @@ import Sellers from "./pages/Sellers.jsx";
 import Messages from "./pages/Messages.jsx";
 import Announcements from "./pages/Announcements.jsx";
 import Notifications from "./pages/Notifications.jsx";
+import DuplicateClaimReview from "./pages/DuplicateClaimReview.jsx";
 import AuditLog from "./pages/AuditLog.jsx";
 import Accounts from "./pages/Accounts.jsx";
 import ActivityPage from "./pages/shared/ActivityPage.jsx";
@@ -143,6 +144,7 @@ export default function App() {
           <Route path="/messages" element={<Messages />} />
           <Route path="/announcements" element={<Announcements />} />
           <Route path="/notifications" element={<Notifications />} />
+          <Route path="/notifications/duplicate-claims/:alertId" element={<DuplicateClaimReview />} />
           <Route path="/profile" element={<CoordinatorProfile />} />
           <Route path="/analytics" element={<CoordinatorAnalytics />} />
           <Route path="/audit" element={<AuditLog />} />

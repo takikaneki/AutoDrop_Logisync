@@ -210,10 +210,173 @@ async function sendAnnouncementPush(announcement, { pushClient = null, skipVapid
   return summary;
 }
 
+function buildDuplicateClaimPushPayload(alert) {
+  const txn = String(alert?.transaction_number || "").trim();
+  const body = String(
+    alert?.body || `Transaction number ${txn} was scanned by another seller. Review required.`
+  ).slice(0, 180);
+  const reviewUrl = alert?.alert_id
+    ? `/notifications/duplicate-claims/${alert.alert_id}`
+    : "/notifications";
+  return JSON.stringify({
+    type: "duplicate_claim_warning",
+    severity: "HIGH",
+    alertId: alert?.alert_id || null,
+    transactionNumber: txn,
+    title: alert?.title || "Possible duplicate claim detected",
+    body,
+    url: reviewUrl,
+    ts: Date.now(),
+  });
+}
+
+/**
+ * Sends high-priority Web Push alerts to all active Coordinators when a duplicate
+ * transaction number claim is detected.
+ * - Uses VAPID keys from environment variables (never hardcoded).
+ * - Removes expired/invalid subscriptions when the push service returns 404 or 410.
+ * - Never throws on delivery failure so the persistent in-app alert is always preserved.
+ */
+async function sendDuplicateClaimPush(alert, { pushClient = null, skipVapidInit = false } = {}) {
+  const summary = {
+    configured: true,
+    attempted: 0,
+    sent: 0,
+    skipped: 0,
+    removed: 0,
+    failed: 0,
+  };
+
+  if (!alert || !alert.alert_id) {
+    return summary;
+  }
+
+  let client;
+  try {
+    client = await resolvePushClient(pushClient);
+  } catch (err) {
+    console.error("sendDuplicateClaimPush resolvePushClient error:", err?.message || err);
+    summary.configured = false;
+    return summary;
+  }
+
+  if (!skipVapidInit && !(await ensureVapidConfigured(client))) {
+    summary.configured = false;
+    return summary;
+  }
+
+  let subscriptions = [];
+  try {
+    const res = await rawPool.query(
+      `SELECT
+         ps.subscription_id,
+         ps.user_id,
+         ps.endpoint,
+         ps.p256dh,
+         ps.auth
+       FROM push_subscriptions ps
+       JOIN users u ON u.user_id = ps.user_id
+       WHERE ps.is_active = TRUE
+         AND LOWER(u.role) = 'coordinator'
+         AND COALESCE(u.is_deleted, FALSE) = FALSE
+         AND COALESCE(UPPER(u.verification_status), 'APPROVED') <> 'REJECTED'`
+    );
+    subscriptions = res.rows || [];
+  } catch (err) {
+    console.error("sendDuplicateClaimPush subscription query error:", err?.message || err);
+    return summary;
+  }
+
+  const seenEndpoints = new Set();
+  const payload = buildDuplicateClaimPushPayload(alert);
+
+  for (const sub of subscriptions) {
+    if (!sub.endpoint || seenEndpoints.has(sub.endpoint)) {
+      summary.skipped += 1;
+      continue;
+    }
+    seenEndpoints.add(sub.endpoint);
+    summary.attempted += 1;
+
+    try {
+      await client.sendNotification(
+        {
+          endpoint: sub.endpoint,
+          keys: {
+            p256dh: sub.p256dh,
+            auth: sub.auth,
+          },
+        },
+        payload,
+        { timeout: 5000, urgency: "high" }
+      );
+
+      await pool
+        .query(
+          `INSERT INTO duplicate_claim_push_logs (alert_id, subscription_id, user_id, status)
+           VALUES (?, ?, ?, 'SENT')`,
+          [alert.alert_id, sub.subscription_id, sub.user_id]
+        )
+        .catch(() => {});
+      summary.sent += 1;
+    } catch (err) {
+      const code = Number(err?.statusCode || 0);
+      const errMsg = String(err?.message || "Push delivery error").slice(0, 240);
+
+      if (code === 404 || code === 410) {
+        await pool
+          .query(
+            `INSERT INTO duplicate_claim_push_logs (alert_id, subscription_id, user_id, status, error_message)
+             VALUES (?, ?, ?, 'EXPIRED_REMOVED', ?)`,
+            [alert.alert_id, sub.subscription_id, sub.user_id, errMsg]
+          )
+          .catch(() => {});
+        await pool
+          .query(`DELETE FROM push_subscriptions WHERE subscription_id = ?`, [sub.subscription_id])
+          .catch(() => {});
+        summary.removed += 1;
+      } else {
+        await pool
+          .query(
+            `UPDATE push_subscriptions
+                SET last_error = ?, updated_at = CURRENT_TIMESTAMP
+              WHERE subscription_id = ?`,
+            [errMsg, sub.subscription_id]
+          )
+          .catch(() => {});
+        await pool
+          .query(
+            `INSERT INTO duplicate_claim_push_logs (alert_id, subscription_id, user_id, status, error_message)
+             VALUES (?, ?, ?, 'FAILED', ?)`,
+            [alert.alert_id, sub.subscription_id, sub.user_id, errMsg]
+          )
+          .catch(() => {});
+        summary.failed += 1;
+        console.warn("Duplicate claim Web Push failed (in-app alert preserved):", errMsg);
+      }
+    }
+  }
+
+  if (summary.sent > 0) {
+    await pool
+      .query(
+        `UPDATE duplicate_claim_alerts
+            SET last_push_sent_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+          WHERE alert_id = ?`,
+        [alert.alert_id]
+      )
+      .catch(() => {});
+  }
+
+  return summary;
+}
+
 module.exports = {
   ensureVapidConfigured,
   getPublicVapidConfig,
   buildAnnouncementPushPayload,
   sendAnnouncementPush,
+  buildDuplicateClaimPushPayload,
+  sendDuplicateClaimPush,
   setPushClientForTesting,
 };

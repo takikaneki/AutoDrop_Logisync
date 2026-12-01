@@ -25,6 +25,7 @@ const PAGE_SIZE = 10;
 
 const tones = {
   orange: "bg-[#fff0e7] text-[#d9482b]",
+  amber: "bg-[#fef3c7] text-[#b45309]",
   purple: "bg-[#f2ecff] text-[#8258c7]",
   blue: "bg-[#eaf3ff] text-[#4285c5]",
   green: "bg-[#eaf8ef] text-[#29945a]",
@@ -32,6 +33,7 @@ const tones = {
 };
 const tabs = [
   ["all", "All"],
+  ["duplicate_claims", "Duplicate Alerts"],
   ["unread", "Unread"],
   ["rescheduled", "Rescheduled"],
   ["return_to_hub", "Return to Hub"],
@@ -72,6 +74,9 @@ export default function Notifications() {
 
   const list = useMemo(() => {
     if (tab === "all") return items;
+    if (tab === "duplicate_claims") {
+      return items.filter((n) => n.type === "DUPLICATE_CLAIM_WARNING");
+    }
     if (tab === "unread") return items.filter((n) => !n.read);
     if (tab === "rescheduled") {
       return items.filter((n) => /reschedul/i.test(`${n.title || ""} ${n.text || ""}`));
@@ -157,12 +162,19 @@ export default function Notifications() {
             <EmptyState icon="bell-off" title="No notifications here" />
           </div>
         ) : (
-          list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((n) => (
+          list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((n) => {
+            const isDup = n.type === "DUPLICATE_CLAIM_WARNING";
+            const isUnresolvedDup = isDup && String(n.alertStatus || "UNRESOLVED") === "UNRESOLVED";
+            return (
             <button
               key={n.id}
               onClick={() => { markRead(n.id); if (n.to) navigate(n.to); }}
               className={`w-full flex items-center gap-4 px-5 py-3.5 text-left border-b border-[#edf0f4] last:border-0 hover:bg-[#fff7f2] dark:border-night-line dark:hover:bg-night-head ${
-                n.read ? "" : "bg-[#fffaf7] dark:bg-night-head/60"
+                isUnresolvedDup
+                  ? "bg-red-50/70 border-l-4 border-l-red-500 dark:bg-red-950/20"
+                  : n.read
+                  ? ""
+                  : "bg-[#fffaf7] dark:bg-night-head/60"
               }`}
             >
               <span
@@ -174,7 +186,25 @@ export default function Notifications() {
               </span>
               <span className="flex-1 min-w-0">
                 <span className="flex items-center justify-between gap-2">
-                  <strong className="truncate text-[14px]">{n.title}</strong>
+                  <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <strong className="truncate text-[14px]">{n.title}</strong>
+                    {isDup && (
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${
+                          isUnresolvedDup
+                            ? "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300"
+                            : "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                        }`}
+                      >
+                        {isUnresolvedDup ? "High · Unresolved" : n.resolutionLabel || n.alertStatus}
+                      </span>
+                    )}
+                    {isDup && n.attemptCount > 1 && (
+                      <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                        {n.attemptCount}×
+                      </span>
+                    )}
+                  </span>
                   <small className="shrink-0 text-[11.5px] text-[#94a3b8]">{timeAgo(n.ts)}</small>
                 </span>
                 <span className="block truncate text-[12.5px] mt-0.5 text-[#64748b] dark:text-[#b8b0a8]">
@@ -185,7 +215,8 @@ export default function Notifications() {
                 <span className="w-2.5 h-2.5 rounded-full shrink-0 bg-brand" aria-label="Unread" />
               )}
             </button>
-          ))
+            );
+          })
         )}
       </section>
       <Pagination page={page} pageSize={PAGE_SIZE} total={list.length} onPage={setPage} />

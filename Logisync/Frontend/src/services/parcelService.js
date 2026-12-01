@@ -134,6 +134,15 @@ export async function fetchSellerCustomers() {
   }
 }
 
+// POST /api/parcels/check-transaction (seller lang)
+// Sinusuri ang format at kung naka-register na ang transaction number bago ituloy ang registration.
+export async function checkTransactionNumber(transactionNumber) {
+  return api("/parcels/check-transaction", {
+    method: "POST",
+    body: { transaction_number: transactionNumber },
+  });
+}
+
 // POST /api/parcels  (seller lang)
 // Ang backend ang gumagawa ng parcel_id, nagse-save ng customer sa seller_customers table, at nagtatakda ng status na WAITING_FOR_VIDEO.
 export async function createParcel({

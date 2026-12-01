@@ -5,6 +5,7 @@ import SiteHeader from "./SiteHeader.jsx";
 import Footer from "./Footer.jsx";
 import Toaster from "./Toaster.jsx";
 import NetworkStatusBanner from "./NetworkStatusBanner.jsx";
+import CoordinatorPushPrompt from "./coordinator/CoordinatorPushPrompt.jsx";
 import MobileBottomNav from "./layout/MobileBottomNav.jsx";
 import useResponsiveSidebar from "../hooks/useResponsiveSidebar.js";
 import { syncPrefsFromServer } from "../store/prefs.js";
@@ -103,6 +104,7 @@ export default function AppLayout() {
                 : "pb-8 max-[820px]:pb-5"
             }`}
           >
+            <CoordinatorPushPrompt />
             <Outlet />
           </div>
           <div className="mx-auto mt-auto w-full max-w-[1440px] max-[820px]:hidden">

@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import Topbar from "../../components/Topbar.jsx";
 import { Notice } from "../../components/portal.jsx";
 import { btnGhost, btnPrimary, inputCls, panel } from "../../components/styles.js";
-import { createParcel, fetchSellerCustomers, listParcels } from "../../services/parcelService.js";
+import {
+  checkTransactionNumber,
+  createParcel,
+  fetchSellerCustomers,
+  listParcels,
+} from "../../services/parcelService.js";
 import {
   CONTENT_CATEGORIES,
   EMPTY_PARCEL,
@@ -69,6 +75,8 @@ export default function CreateParcel() {
   const [created, setCreated] = useState(null);
   const [scanned, setScanned] = useState(false);
   const [txnLookupMessage, setTxnLookupMessage] = useState("");
+  const [checkingTxn, setCheckingTxn] = useState(false);
+  const [ownDuplicateInfo, setOwnDuplicateInfo] = useState(null);
   const [instructionsOpen, setInstructionsOpen] = useState(false);
 
   // Auto-save & Draft recovery states
@@ -121,17 +129,18 @@ export default function CreateParcel() {
   const categoryWrapRef = useRef(null);
   const barangayWrapRef = useRef(null);
 
-  const [existingTxns, setExistingTxns] = useState(new Set());
+  const [existingOwnParcels, setExistingOwnParcels] = useState(() => new Map());
 
   const loadSellerParcels = useCallback(() => {
     listParcels()
       .then((list) => {
-        const set = new Set(
-          (Array.isArray(list) ? list : [])
-            .map((p) => String(p.transaction_number || "").trim().toUpperCase())
-            .filter(Boolean)
-        );
-        setExistingTxns(set);
+        const map = new Map();
+        (Array.isArray(list) ? list : []).forEach((p) => {
+          if (p?.released_transaction_at) return;
+          const txn = String(p?.transaction_number || "").trim().toUpperCase();
+          if (txn) map.set(txn, p.parcel_id || "");
+        });
+        setExistingOwnParcels(map);
       })
       .catch(() => {});
   }, []);
@@ -417,6 +426,7 @@ export default function CreateParcel() {
     draftIdRef.current = `draft_${currentUserId || "s"}_${Date.now()}`;
     setScanned(false);
     setTxnLookupMessage("");
+    setOwnDuplicateInfo(null);
     setMatchedCustomer(null);
     setSuggestOpen(false);
     setCategoryOpen(false);
@@ -538,13 +548,18 @@ export default function CreateParcel() {
     if (name === "transaction_number") {
       setScanned(false);
       setTxnLookupMessage("");
+      setApiError("");
       setValues((v) => ({ ...v, transaction_number: nextValue }));
-      if (existingTxns.has(nextValue)) {
+      if (existingOwnParcels.has(nextValue)) {
+        const parcelId = existingOwnParcels.get(nextValue) || "";
+        const link = parcelId ? `/seller/parcels/${encodeURIComponent(parcelId)}` : "/seller/parcels";
+        setOwnDuplicateInfo({ parcelId, transactionNumber: nextValue, link });
         setErrors((er) => ({
           ...er,
-          transaction_number: `You have already registered a parcel with this transaction number (${nextValue}). Duplicate submissions are not allowed.`
+          transaction_number: "You already registered this parcel.",
         }));
       } else {
+        setOwnDuplicateInfo(null);
         setErrors((er) => ({ ...er, transaction_number: undefined }));
       }
       return;
@@ -652,14 +667,57 @@ export default function CreateParcel() {
       (values.receiver_barangay.trim() !== (matchedCustomer.barangay || "")) ||
       (matchedCustomer.address && fullAddressPreview !== matchedCustomer.address));
 
+  const applyDuplicateError = useCallback(
+    (code, message, data, fallbackTxn = "") => {
+      if (code === "DUPLICATE_OWN_PARCEL") {
+        const parcelId = data?.parcelId || existingOwnParcels.get(fallbackTxn) || "";
+        const link = data?.link || (parcelId ? `/seller/parcels/${encodeURIComponent(parcelId)}` : "/seller/parcels");
+        setOwnDuplicateInfo({ parcelId, transactionNumber: fallbackTxn, link });
+        setApiError("");
+        setTxnLookupMessage("");
+        setScanned(false);
+        setErrors((er) => ({
+          ...er,
+          transaction_number: "You already registered this parcel.",
+        }));
+        return true;
+      }
+      if (code === "DUPLICATE_OTHER_SELLER") {
+        const genericMsg =
+          "This transaction number is already registered. Please contact the Coordinator if you believe this is an error.";
+        setOwnDuplicateInfo(null);
+        setApiError(genericMsg);
+        setTxnLookupMessage("");
+        setScanned(false);
+        setErrors((er) => ({
+          ...er,
+          transaction_number: genericMsg,
+        }));
+        return true;
+      }
+      if (message) {
+        setOwnDuplicateInfo(null);
+        setApiError(message);
+        if (message.toLowerCase().includes("transaction number")) {
+          setErrors((er) => ({ ...er, transaction_number: message }));
+        }
+      }
+      return false;
+    },
+    [existingOwnParcels]
+  );
+
   const onSubmit = async (e) => {
     e.preventDefault();
     setApiError("");
 
     const found = validateParcel(values);
     const txnNorm = (values.transaction_number || "").trim().toUpperCase();
-    if (txnNorm && existingTxns.has(txnNorm)) {
-      found.transaction_number = `You have already registered a parcel with this transaction number (${txnNorm}). Duplicate submissions are not allowed.`;
+    if (txnNorm && existingOwnParcels.has(txnNorm)) {
+      const parcelId = existingOwnParcels.get(txnNorm) || "";
+      const link = parcelId ? `/seller/parcels/${encodeURIComponent(parcelId)}` : "/seller/parcels";
+      setOwnDuplicateInfo({ parcelId, transactionNumber: txnNorm, link });
+      found.transaction_number = "You already registered this parcel.";
     }
     if (Object.keys(found).length) {
       setErrors(found);
@@ -680,13 +738,15 @@ export default function CreateParcel() {
       await clearParcelDraft(currentUserId, { clearServer: true });
       setDraftRestoredNotice(false);
       setSaveStatus("idle");
+      setOwnDuplicateInfo(null);
       setCreated(createdParcel);
-      setExistingTxns((prev) => new Set([...prev, txnNorm]));
+      setExistingOwnParcels((prev) => {
+        const next = new Map(prev);
+        if (txnNorm) next.set(txnNorm, createdParcel?.parcel_id || "");
+        return next;
+      });
     } catch (err) {
-      setApiError(err.message);
-      if (err.message && err.message.toLowerCase().includes("transaction number")) {
-        setErrors((er) => ({ ...er, transaction_number: err.message }));
-      }
+      applyDuplicateError(err?.code || err?.data?.code, err?.message, err?.data, txnNorm);
       // Retain draft on failed submission so Seller can retry without losing data
       performAutoSave({
         immediate: true,
@@ -697,8 +757,10 @@ export default function CreateParcel() {
     }
   };
 
-  const onLookUpTransaction = () => {
+  const onLookUpTransaction = async () => {
     const rawTxn = parseTransactionNumber(values.transaction_number || "").toUpperCase();
+    setOwnDuplicateInfo(null);
+    setApiError("");
     if (!rawTxn) {
       setTxnLookupMessage("");
       setErrors((er) => ({
@@ -716,21 +778,27 @@ export default function CreateParcel() {
       }));
       return;
     }
-    if (existingTxns.has(rawTxn)) {
-      setTxnLookupMessage("");
-      setErrors((er) => ({
-        ...er,
-        transaction_number: `You have already registered a parcel with this transaction number (${rawTxn}). Duplicate submissions are not allowed.`,
-      }));
+    if (existingOwnParcels.has(rawTxn)) {
+      applyDuplicateError("DUPLICATE_OWN_PARCEL", "You already registered this parcel.", null, rawTxn);
       return;
     }
-    setErrors((er) => ({ ...er, transaction_number: undefined }));
-    setApiError("");
-    setTxnLookupMessage(`Transaction number ${rawTxn} is valid and ready to register.`);
+    setCheckingTxn(true);
+    try {
+      await checkTransactionNumber(rawTxn);
+      setErrors((er) => ({ ...er, transaction_number: undefined }));
+      setApiError("");
+      setOwnDuplicateInfo(null);
+      setTxnLookupMessage(`Transaction number ${rawTxn} is valid and ready to register.`);
+    } catch (err) {
+      applyDuplicateError(err?.code || err?.data?.code, err?.message, err?.data, rawTxn);
+    } finally {
+      setCheckingTxn(false);
+    }
   };
 
-  const onScan = (text) => {
+  const onScan = async (text) => {
     const rawTxn = parseTransactionNumber(text).toUpperCase();
+    setOwnDuplicateInfo(null);
     if (!rawTxn) {
       setTxnLookupMessage("");
       setApiError("The QR code was empty. Try again or type the number.");
@@ -745,20 +813,24 @@ export default function CreateParcel() {
       }));
       return;
     }
-    if (existingTxns.has(rawTxn)) {
-      setTxnLookupMessage("");
-      setApiError(`You have already registered a parcel with this transaction number (${rawTxn}).`);
-      setErrors((er) => ({
-        ...er,
-        transaction_number: `You have already registered a parcel with this transaction number (${rawTxn}). Duplicate submissions are not allowed.`
-      }));
+    setValues((v) => ({ ...v, transaction_number: rawTxn }));
+    if (existingOwnParcels.has(rawTxn)) {
+      applyDuplicateError("DUPLICATE_OWN_PARCEL", "You already registered this parcel.", null, rawTxn);
       return;
     }
-    setValues((v) => ({ ...v, transaction_number: rawTxn }));
-    setErrors((er) => ({ ...er, transaction_number: undefined }));
-    setApiError("");
-    setTxnLookupMessage("");
-    setScanned(true);
+    setCheckingTxn(true);
+    try {
+      await checkTransactionNumber(rawTxn);
+      setErrors((er) => ({ ...er, transaction_number: undefined }));
+      setApiError("");
+      setOwnDuplicateInfo(null);
+      setTxnLookupMessage("");
+      setScanned(true);
+    } catch (err) {
+      applyDuplicateError(err?.code || err?.data?.code, err?.message, err?.data, rawTxn);
+    } finally {
+      setCheckingTxn(false);
+    }
   };
 
   const reset = () => {
@@ -766,6 +838,7 @@ export default function CreateParcel() {
     draftIdRef.current = `draft_${currentUserId || "s"}_${Date.now()}`;
     setScanned(false);
     setTxnLookupMessage("");
+    setOwnDuplicateInfo(null);
     setMatchedCustomer(null);
     setSuggestOpen(false);
     setCategoryOpen(false);
@@ -906,6 +979,25 @@ export default function CreateParcel() {
               </Notice>
             )}
 
+            {ownDuplicateInfo && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+              >
+                <span className="flex items-center gap-2 font-semibold">
+                  <Icon name="info" className="shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>You already registered this parcel.</span>
+                </span>
+                <Link
+                  to={ownDuplicateInfo.link}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-[12px] font-bold text-white transition hover:bg-amber-700"
+                >
+                  <span>View parcel</span>
+                  <Icon name="arrow-right" className="text-[11px]" />
+                </Link>
+              </div>
+            )}
+
             {/* Centered 360x360 Cube QR Scanner & Manual Transaction Number Lookup (Matching ScanPanel Format) */}
             <div className="border-b border-[#f1f1f1] pb-6 dark:border-night-line">
               <div className="mx-auto flex w-full max-w-[520px] max-[600px]:max-w-full flex-col items-center gap-5">
@@ -955,10 +1047,11 @@ export default function CreateParcel() {
                     </div>
                     <button
                       type="button"
+                      disabled={checkingTxn}
                       onClick={onLookUpTransaction}
-                      className="h-[42px] shrink-0 rounded-lg bg-brand px-4 text-[13px] font-bold text-white transition hover:bg-brand-dark"
+                      className="h-[42px] shrink-0 rounded-lg bg-brand px-4 text-[13px] font-bold text-white transition hover:bg-brand-dark disabled:opacity-60"
                     >
-                      Look up
+                      {checkingTxn ? "Checking..." : "Look up"}
                     </button>
                   </div>
                   {(errors.transaction_number || scanned || txnLookupMessage) && (
@@ -973,6 +1066,17 @@ export default function CreateParcel() {
                         (scanned
                           ? `Transaction number ${values.transaction_number} scanned from QR code.`
                           : txnLookupMessage)}
+                      {ownDuplicateInfo && (
+                        <>
+                          {" "}
+                          <Link
+                            to={ownDuplicateInfo.link}
+                            className="font-bold text-brand underline hover:text-brand-dark"
+                          >
+                            View parcel →
+                          </Link>
+                        </>
+                      )}
                     </p>
                   )}
                 </div>

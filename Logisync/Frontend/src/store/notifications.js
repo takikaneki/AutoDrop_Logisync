@@ -38,9 +38,32 @@ if (Array.isArray(store.get())) {
 
 export const useNotifications = () => purgeSelfAnnouncements(store.use());
 
-export const markRead = (id) => store.set((l) => purgeSelfAnnouncements(l).map((n) => (n.id === id ? { ...n, read: true } : n)));
+export const markRead = (id) => {
+  store.set((l) => purgeSelfAnnouncements(l).map((n) => (n.id === id ? { ...n, read: true } : n)));
+  if (typeof id === "string" && id.startsWith("dup-claim:")) {
+    const alertId = id.slice("dup-claim:".length);
+    if (alertId) {
+      api(`/notifications/duplicate-claims/${encodeURIComponent(alertId)}/read`, {
+        method: "PATCH",
+      }).catch(() => {});
+    }
+  }
+};
 
-export const markAllRead = () => store.set((l) => purgeSelfAnnouncements(l).map((n) => ({ ...n, read: true })));
+export const markAllRead = () => {
+  const current = purgeSelfAnnouncements(store.get());
+  current.forEach((n) => {
+    if (!n.read && typeof n.id === "string" && n.id.startsWith("dup-claim:")) {
+      const alertId = n.id.slice("dup-claim:".length);
+      if (alertId) {
+        api(`/notifications/duplicate-claims/${encodeURIComponent(alertId)}/read`, {
+          method: "PATCH",
+        }).catch(() => {});
+      }
+    }
+  });
+  store.set((l) => purgeSelfAnnouncements(l).map((n) => ({ ...n, read: true })));
+};
 
 export function addNotification(n) {
   if (!n) return;
@@ -70,12 +93,41 @@ export async function syncCoordinatorNotificationsFromServer() {
   notifSyncStore.set((s) => ({ ...s, syncing: true }));
   try {
     const me = Number(getUser()?.user_id);
-    const [messages, parcelsRes] = await Promise.all([
+    const [messages, parcelsRes, dupClaimsRes] = await Promise.all([
       listMessages().catch(() => []),
       api("/parcels").catch(() => null),
+      api("/notifications/duplicate-claims").catch(() => null),
     ]);
 
     const incoming = [];
+
+    // 0. Persistent High-Priority Duplicate Claim Warnings (never deleted when read or dismissed; pinned while UNRESOLVED)
+    const dupAlerts = Array.isArray(dupClaimsRes?.alerts) ? dupClaimsRes.alerts : [];
+    dupAlerts.forEach((a) => {
+      if (!a?.alertId) return;
+      const isUnresolved = String(a.status || "UNRESOLVED").toUpperCase() === "UNRESOLVED";
+      const tsVal = new Date(a.lastAttemptAt || a.createdAt || Date.now()).getTime() || Date.now();
+      incoming.push({
+        id: `dup-claim:${a.alertId}`,
+        alertId: a.alertId,
+        type: "DUPLICATE_CLAIM_WARNING",
+        severity: "HIGH",
+        pinned: isUnresolved,
+        alertStatus: a.status || "UNRESOLVED",
+        resolutionLabel: a.resolutionLabel || null,
+        attemptCount: Number(a.attemptCount || 1),
+        transactionNumber: a.transactionNumber || "",
+        kind: "seller",
+        category: "verification",
+        icon: "triangle-alert",
+        tone: isUnresolved ? "red" : "amber",
+        read: Boolean(a.read),
+        title: a.title || "Possible duplicate claim detected",
+        text: a.body || `Transaction number ${a.transactionNumber} was scanned by another seller. Review required.`,
+        ts: tsVal,
+        to: `/notifications/duplicate-claims/${a.alertId}`,
+      });
+    });
 
     if (Array.isArray(messages) && me) {
       messages
@@ -168,13 +220,18 @@ export async function syncCoordinatorNotificationsFromServer() {
           byId.set(item.id, item);
           changed = true;
         } else {
-          // Preserve local read state if coordinator already read it; also update if marked read on server
-          const nextRead = Boolean(existing.read || item.read);
+          // For duplicate-claim alerts, server status/attempts/pinned/read stay authoritative (never deleted)
+          const isDup = item.type === "DUPLICATE_CLAIM_WARNING";
+          const nextRead = isDup ? Boolean(item.read) : Boolean(existing.read || item.read);
           if (
             existing.read !== nextRead ||
             existing.title !== item.title ||
             existing.text !== item.text ||
-            existing.category !== item.category
+            existing.category !== item.category ||
+            existing.pinned !== item.pinned ||
+            existing.alertStatus !== item.alertStatus ||
+            existing.attemptCount !== item.attemptCount ||
+            existing.ts !== item.ts
           ) {
             byId.set(item.id, { ...existing, ...item, read: nextRead });
             changed = true;
@@ -184,8 +241,13 @@ export async function syncCoordinatorNotificationsFromServer() {
 
       if (!changed) return prev;
       return Array.from(byId.values())
-        .sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0))
-        .slice(0, 100);
+        .sort((a, b) => {
+          const pinA = a.pinned ? 1 : 0;
+          const pinB = b.pinned ? 1 : 0;
+          if (pinA !== pinB) return pinB - pinA;
+          return (Number(b.ts) || 0) - (Number(a.ts) || 0);
+        })
+        .slice(0, 120);
     });
   } catch {
     /* keep bell usable on transient network errors */
