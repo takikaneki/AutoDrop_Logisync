@@ -17,7 +17,6 @@ const groups = [
     title: "Overview",
     links: [
       { to: "/dashboard", icon: "house", label: "Dashboard" },
-      { to: "/analytics", icon: "chart-no-axes-column", label: "Analytics" },
       { to: "/audit", icon: "history", label: "Activity Log" },
     ],
   },
