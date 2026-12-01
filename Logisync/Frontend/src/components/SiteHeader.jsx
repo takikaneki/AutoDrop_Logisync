@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import AnnouncementModal from "./AnnouncementModal.jsx";
 import NotificationBell from "./NotificationBell.jsx";
 import LogoutModal from "./LogoutModal.jsx";
@@ -14,6 +14,8 @@ const iconBtn =
 
 // Navigation bar for Coordinator portal.
 export default function SiteHeader({ collapsed = false, mobileOpen = false, onToggleSidebar }) {
+  const { pathname } = useLocation();
+  const isMobileHome = pathname === "/dashboard" || pathname === "/dashboard/";
   const { dark } = usePrefs();
   const profile = useProfile();
   const [announceOpen, setAnnounceOpen] = useState(false);
@@ -38,9 +40,13 @@ export default function SiteHeader({ collapsed = false, mobileOpen = false, onTo
 
   return (
     <>
-      <header className="sticky top-0 z-50 h-14 w-full border-b border-[#eee] bg-white px-3 sm:px-6 shadow-sm print:hidden dark:bg-night-panel dark:border-night-line">
+      <header
+        className={`sticky top-0 z-50 h-14 w-full border-b border-[#eee] bg-white px-3 sm:px-6 shadow-sm print:hidden dark:bg-night-panel dark:border-night-line ${
+          isMobileHome ? "" : "max-[820px]:hidden"
+        }`}
+      >
         <div className="flex h-full w-full items-center justify-between gap-2">
-          {/* Left Column: Mobile Drawer Toggle & Portal Identity */}
+          {/* Left Column: Mobile Drawer Toggle & Portal Identity (hidden on mobile <= 820px) */}
           <div className="flex min-w-0 items-center justify-start gap-2 sm:gap-3">
             <button
               onClick={onToggleSidebar}
@@ -53,7 +59,7 @@ export default function SiteHeader({ collapsed = false, mobileOpen = false, onTo
             >
               <Icon name="menu" className="text-[18px]" />
             </button>
-            <Link to="/dashboard" className={`min-w-0 items-center gap-2 sm:gap-2.5 ${collapsed ? "flex" : "flex min-[1200px]:hidden"}`}>
+            <Link to="/dashboard" className={`min-w-0 items-center gap-2 sm:gap-2.5 max-[820px]:hidden ${collapsed ? "flex" : "flex min-[1200px]:hidden"}`}>
               <img
                 src={SPX_LOGO_DATA_URL}
                 alt="SPX Express"

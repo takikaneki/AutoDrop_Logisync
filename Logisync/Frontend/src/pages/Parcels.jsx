@@ -792,19 +792,19 @@ export default function Parcels() {
         </section>
       )}
 
-      {/* MOBILE LALAMOVE-STYLE HORIZONTAL FILTER BAR (max-[820px] ONLY) */}
+      {/* MOBILE LALAMOVE-STYLE WHITE HORIZONTAL FILTER BAR (max-[820px] ONLY) */}
       <div
         role="tablist"
         aria-label="Filter parcels by status"
-        className={`sticky top-14 z-30 -mx-3.5 -mt-3.5 mb-3 max-[380px]:-mx-2.5 grid grid-cols-4 border-b border-[#d63e20] bg-[#ee4d2d] shadow-xs min-[821px]:hidden ${reportOpen ? "print:hidden" : ""}`}
+        className={`sticky top-0 z-30 -mx-3.5 -mt-3.5 mb-3 max-[380px]:-mx-2.5 grid grid-cols-4 border-b border-[#eceef2] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] min-[821px]:hidden dark:border-night-line dark:bg-night-panel ${reportOpen ? "print:hidden" : ""}`}
       >
         {[
-          { key: "All", label: "All", count: parcels.length },
+          { key: "All Status", label: "All", count: parcels.length },
           { key: "In Transit", label: "In Transit", count: counts["In Transit"] },
           { key: "Delivered", label: "Delivered", count: counts["Delivered"] },
           { key: "Failed / Return to Hub", label: "Failed", count: counts["Failed / Return to Hub"] },
         ].map((tab) => {
-          const active = status === tab.key;
+          const active = status === tab.key || (tab.key === "All Status" && status === "All");
           return (
             <button
               key={tab.key}
@@ -812,17 +812,22 @@ export default function Parcels() {
               role="tab"
               aria-selected={active}
               onClick={() => {
+                setViewMode("active");
                 setStatus(tab.key);
                 setPage(1);
               }}
-              className={`relative flex items-center justify-center gap-1 px-1 py-2.5 text-[11px] max-[360px]:text-[10px] leading-[1.15] transition ${
-                active ? "font-extrabold text-white" : "font-bold text-white/80 hover:text-white"
+              className={`relative flex items-center justify-center gap-1 bg-white px-1 py-3 text-[11.5px] max-[360px]:text-[10.5px] leading-[1.15] transition hover:bg-white hover:text-brand dark:bg-night-panel dark:hover:bg-night-panel dark:hover:text-[#fb923c] ${
+                active
+                  ? "font-bold text-brand dark:text-[#fb923c]"
+                  : "font-semibold text-[#64748b] dark:text-[#a8a098]"
               }`}
             >
               <span className="whitespace-normal break-words text-center">{tab.label}</span>
               <span
                 className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                  active ? "bg-white/25 text-white" : "bg-white/15 text-white/90"
+                  active
+                    ? "bg-brand/10 text-brand dark:bg-brand/20 dark:text-[#fb923c]"
+                    : "bg-slate-100 text-slate-500 dark:bg-night-head dark:text-[#a8a098]"
                 }`}
               >
                 {loading ? "—" : tab.count}
@@ -830,7 +835,7 @@ export default function Parcels() {
               {active && (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-x-2 bottom-0 h-[2.5px] rounded-full bg-white"
+                  className="absolute inset-x-2 bottom-0 h-[2.5px] rounded-full bg-brand"
                 />
               )}
             </button>
