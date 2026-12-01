@@ -6,9 +6,11 @@ import { LoadErrorState, OfflineState, ShipmentDetailSkeleton } from "../compone
 import { isOnline, useReconnectRefresh } from "../utils/network.js";
 import { btnGhost, inputCls, panel } from "../components/styles.js";
 import {
+  archiveParcel,
   decideDiscreetHandling,
   getByTransaction,
   getCoordinatorParcel,
+  restoreParcel,
 } from "../services/parcelService.js";
 import { getUser } from "../api.js";
 import { logAction } from "../store/audit.js";
@@ -28,6 +30,7 @@ export default function ParcelDetails() {
   const [error, setError] = useState("");
   const [discreetRemarks, setDiscreetRemarks] = useState("");
   const [discreetBusy, setDiscreetBusy] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
   const user = getUser();
   const isCoordinator = user?.role === "coordinator";
 
@@ -136,51 +139,83 @@ export default function ParcelDetails() {
     );
   }
 
-  const coordinatorSlot =
-    isCoordinator && parcel.discrete_item ? (
-      <section className={`${panel} p-5`}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[14.5px] font-bold text-[#1e293b] dark:text-white">
-            Coordinator Discreet Handling Verification
-          </h3>
-          {parcel.discreet_reviewed_at && (
-            <span className="text-xs text-[#888]">
-              Reviewed {dateValue(parcel.discreet_reviewed_at)}
-              {parcel.discreet_reviewer_name ? ` by ${parcel.discreet_reviewer_name}` : ""}
-            </span>
-          )}
-        </div>
-        <p className="mb-3 rounded-lg border border-[#e7dcd4] bg-[#fffaf7] p-3 text-xs text-[#333] dark:border-night-line dark:bg-night-head dark:text-[#f1eeeb]">
-          <strong>Seller reason:</strong> {parcel.discreet_reason || "No explanation provided."}
-        </p>
-        <input
-          id="parcel-details-discreet-remarks"
-          type="text"
-          value={discreetRemarks}
-          onChange={(e) => setDiscreetRemarks(e.target.value)}
-          placeholder="Add review note for the discreet handling request..."
-          className={`${inputCls} mb-3 bg-white dark:bg-night-panel`}
-        />
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            disabled={discreetBusy}
-            onClick={() => handleDiscreetDecision("APPROVE")}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#29945a] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#217a49] disabled:opacity-50"
+  const isCompletedForArchive = Boolean(
+    parcel &&
+      String(parcel.status || "").toUpperCase() !== "REJECTED" &&
+      (parcel.status === "DELIVERED" ||
+        parcel.delivery_status === "DELIVERED" ||
+        parcel.delivered_at ||
+        parcel.status === "RTH_CONFIRMED" ||
+        parcel.rth_status === "CONFIRMED" ||
+        parcel.rth_confirmed_at)
+  );
+
+  const handleToggleArchive = async () => {
+    if (!parcel?.parcel_id) return;
+    setArchiveBusy(true);
+    try {
+      if (parcel.is_archived) {
+        await restoreParcel(parcel.parcel_id);
+        toast(`Parcel ${parcel.parcel_id} restored to active records.`);
+      } else {
+        await archiveParcel(parcel.parcel_id);
+        toast(`Parcel ${parcel.parcel_id} archived.`);
+      }
+      await load();
+    } catch (e) {
+      toast(e?.message || "Failed to update archive status.", "error");
+    } finally {
+      setArchiveBusy(false);
+    }
+  };
+
+  const archiveCard =
+    isCoordinator && (parcel.is_archived || isCompletedForArchive) ? (
+      <section className={`${panel} flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5`}>
+        <div className="flex items-start gap-3">
+          <span
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+              parcel.is_archived
+                ? "bg-slate-200 text-slate-700 dark:bg-night-head dark:text-[#d1c9c2]"
+                : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+            }`}
           >
-            <Icon name="user-check" /> Approve Discreet Handling
-          </button>
-          <button
-            type="button"
-            disabled={discreetBusy}
-            onClick={() => handleDiscreetDecision("REJECT")}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#d94747] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#b83737] disabled:opacity-50"
-          >
-            <Icon name="circle-x" /> Reject Discreet Handling
-          </button>
+            <Icon name="archive" />
+          </span>
+          <div>
+            <h3 className="text-[14px] font-bold text-[#1e293b] dark:text-white">
+              {parcel.is_archived ? "Archived Completed Record" : "Archive Completed Parcel"}
+            </h3>
+            <p className="mt-0.5 text-[12px] text-[#64748b] dark:text-[#b8b0a8]">
+              {parcel.is_archived
+                ? `Archived${parcel.archived_by_name ? ` by ${parcel.archived_by_name}` : ""}${parcel.archived_at ? ` on ${dateValue(parcel.archived_at)}` : ""}. All parcel details, videos, and history remain intact.`
+                : "Move this completed parcel out of active monitoring without deleting any parcel records, videos, or history."}
+            </p>
+          </div>
         </div>
+        <button
+          type="button"
+          disabled={archiveBusy}
+          onClick={handleToggleArchive}
+          className={
+            parcel.is_archived
+              ? "inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-[12.5px] font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+              : "inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-[12.5px] font-bold text-slate-700 transition hover:border-brand hover:text-brand disabled:opacity-50 dark:border-night-line dark:bg-night-head dark:text-[#f1eeeb]"
+          }
+        >
+          <Icon name={parcel.is_archived ? "rotate-ccw" : "archive"} />
+          <span>
+            {archiveBusy
+              ? "Saving..."
+              : parcel.is_archived
+                ? "Restore to Active"
+                : "Archive Parcel"}
+          </span>
+        </button>
       </section>
     ) : null;
+
+  const coordinatorSlot = archiveCard;
 
   return (
     <ShipmentDetailsView

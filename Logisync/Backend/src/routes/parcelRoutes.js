@@ -35,6 +35,8 @@ const {
   riderRequestRth,
   coordinatorListRth,
   coordinatorConfirmRth,
+  coordinatorArchiveParcel,
+  coordinatorRestoreParcel,
   getParcelHistory
 } = require("../controllers/parcelController");
 const { authenticateToken, authorizeRoles, requireRiderType } = require("../middleware/auth");
@@ -74,9 +76,11 @@ router.post("/rider/:parcelId/rth-request", authenticateToken, authorizeRoles("r
 // Unified QR Code Scan (accessible to all authenticated roles)
 router.post("/scan-unified", authenticateToken, scanUnified);
 
-// Coordinator Return to Hub (ilagay bago ang /coordinator/:parcelId)
+// Coordinator Return to Hub & Archive Management (ilagay bago ang /coordinator/:parcelId)
 router.get("/coordinator/rth", authenticateToken, authorizeRoles("coordinator"), coordinatorListRth);
 router.post("/coordinator/:parcelId/rth-confirm", authenticateToken, authorizeRoles("coordinator"), coordinatorConfirmRth);
+router.post("/coordinator/:parcelId/archive", authenticateToken, authorizeRoles("coordinator"), coordinatorArchiveParcel);
+router.post("/coordinator/:parcelId/restore", authenticateToken, authorizeRoles("coordinator"), coordinatorRestoreParcel);
 
 // Parcel Movement History
 router.get("/:parcelId/history", authenticateToken, getParcelHistory);

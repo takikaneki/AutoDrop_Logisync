@@ -278,6 +278,11 @@ async function ensureSchema() {
       ALTER TABLE parcels ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMPTZ;
       ALTER TABLE parcels ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(100);
       ALTER TABLE parcels ADD COLUMN IF NOT EXISTS released_transaction_at TIMESTAMPTZ;
+      ALTER TABLE parcels ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE parcels ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+      ALTER TABLE parcels ADD COLUMN IF NOT EXISTS archived_by INTEGER REFERENCES users(user_id) ON DELETE SET NULL ON UPDATE CASCADE;
+      ALTER TABLE parcels ADD COLUMN IF NOT EXISTS archived_by_name VARCHAR(100);
+      CREATE INDEX IF NOT EXISTS idx_parcels_is_archived ON parcels(is_archived, archived_at DESC);
 
       DO $$
       BEGIN

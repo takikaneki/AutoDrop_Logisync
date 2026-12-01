@@ -242,6 +242,29 @@ export async function listParcels() {
   return list.map(enrichParcel);
 }
 
+// GET /api/parcels?archived=only -> Coordinator archived completed parcels
+export async function listArchivedParcels() {
+  const data = await api("/parcels?archived=only");
+  if (!data || !Array.isArray(data.parcels)) {
+    throw new Error("Invalid archived parcel response from server.");
+  }
+  return data.parcels.map(enrichParcel);
+}
+
+// POST /api/parcels/coordinator/:parcelId/archive (Coordinator only — completed records only)
+export async function archiveParcel(parcelId) {
+  return api(`/parcels/coordinator/${enc(parcelId)}/archive`, {
+    method: "POST",
+  });
+}
+
+// POST /api/parcels/coordinator/:parcelId/restore (Coordinator only — audited)
+export async function restoreParcel(parcelId) {
+  return api(`/parcels/coordinator/${enc(parcelId)}/restore`, {
+    method: "POST",
+  });
+}
+
 // GET /api/parcels/by-transaction/:txn
 // Ang hugis ng sagot ay depende sa role ng naka-login (seller / coordinator / rider).
 export const getByTransaction = async (txn) => {

@@ -220,6 +220,11 @@ async function ensureCustomerSchema() {
         ALTER TABLE parcels ADD COLUMN IF NOT EXISTS next_day_attempt_count INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE parcels ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMPTZ;
         ALTER TABLE parcels ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(100);
+        ALTER TABLE parcels ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE parcels ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+        ALTER TABLE parcels ADD COLUMN IF NOT EXISTS archived_by INTEGER REFERENCES users(user_id) ON DELETE SET NULL ON UPDATE CASCADE;
+        ALTER TABLE parcels ADD COLUMN IF NOT EXISTS archived_by_name VARCHAR(100);
+        CREATE INDEX IF NOT EXISTS idx_parcels_is_archived ON parcels(is_archived, archived_at DESC);
 
         ALTER TABLE parcels DROP CONSTRAINT IF EXISTS parcels_status_check;
         ALTER TABLE parcels DROP CONSTRAINT IF EXISTS parcels_delivery_status_check;
@@ -2683,13 +2688,34 @@ async function listParcels(req, res) {
   try {
     await ensureCustomerSchema();
     const isCoordinator = req.user.role === "coordinator";
+    const archivedMode = String(req.query?.archived || "active").trim().toLowerCase();
+
+    // Only Coordinators are authorized to access archived parcel records
+    if (!isCoordinator && (archivedMode === "only" || archivedMode === "all" || archivedMode === "true")) {
+      return res.status(403).json({
+        success: false,
+        message: "Only Coordinators are authorized to view archived parcel records."
+      });
+    }
+
     const params = [];
-    let where = "";
+    const conditions = [];
 
     if (!isCoordinator) {
-      where = "WHERE p.seller_id = ?";
+      conditions.push("p.seller_id = ?");
       params.push(req.user.user_id);
+      conditions.push("COALESCE(p.is_archived, FALSE) = FALSE");
+    } else if (archivedMode === "only" || archivedMode === "true") {
+      conditions.push("COALESCE(p.is_archived, FALSE) = TRUE");
+    } else if (archivedMode !== "all") {
+      conditions.push("COALESCE(p.is_archived, FALSE) = FALSE");
     }
+
+    const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+    const orderBy =
+      archivedMode === "only" || archivedMode === "true"
+        ? "ORDER BY p.archived_at DESC NULLS LAST, p.created_at DESC"
+        : "ORDER BY p.created_at DESC";
 
     const [rows] = await pool.query(
       `SELECT p.parcel_id, p.transaction_number, p.seller_id,
@@ -2715,6 +2741,8 @@ async function listParcels(req, res) {
               p.last_failure, p.delivery_attempts, p.scanned_at, p.delivered_at,
               p.is_cod, p.payment_method,
               p.delivery_hold, p.delivery_hold_reason, p.delivery_hold_until, p.delivery_hold_at,
+              COALESCE(p.is_archived, FALSE) AS is_archived,
+              p.archived_at, p.archived_by, p.archived_by_name,
               u.name AS seller_name, u.email AS seller_email, u.seller_code, u.shop_name,
               r.name AS rider_name, r.phone AS rider_contact,
               dr.name AS discreet_reviewer_name
@@ -2726,11 +2754,13 @@ async function listParcels(req, res) {
          ON sc.seller_id = p.seller_id
         AND sc.normalized_name = LOWER(REGEXP_REPLACE(BTRIM(COALESCE(p.receiver_name, '')), '\\s+', ' ', 'g'))
        ${where}
-       ORDER BY p.created_at DESC`,
+       ${orderBy}`,
       params
     );
 
-    await evaluateAutomaticReschedules(rows);
+    if (archivedMode !== "only" && archivedMode !== "true") {
+      await evaluateAutomaticReschedules(rows);
+    }
     res.json({ success: true, parcels: rows });
   } catch (error) {
     console.error(error);
@@ -3349,6 +3379,7 @@ async function listRiderParcels(req, res) {
            ON sc.seller_id = p.seller_id
           AND sc.normalized_name = LOWER(REGEXP_REPLACE(BTRIM(COALESCE(p.receiver_name, '')), '\\s+', ' ', 'g'))
          WHERE p.rider_id = ?
+           AND COALESCE(p.is_archived, FALSE) = FALSE
          ORDER BY COALESCE(p.scanned_at, p.updated_at) DESC`,
         [req.user.user_id]
       );
@@ -3361,6 +3392,7 @@ async function listRiderParcels(req, res) {
          FROM parcels p
          LEFT JOIN users u ON p.seller_id = u.user_id
          WHERE p.rider_id = ?
+           AND COALESCE(p.is_archived, FALSE) = FALSE
          ORDER BY COALESCE(p.scanned_at, p.updated_at) DESC`,
         [req.user.user_id]
       );
@@ -5277,6 +5309,235 @@ async function publicTrackParcel(req, res) {
   }
 }
 
+function isCompletedForArchive(parcel) {
+  if (!parcel) return false;
+  const st = String(parcel.status || "").toUpperCase();
+  const verif = String(parcel.verification_status || "").toUpperCase();
+  const deliv = String(parcel.delivery_status || "").toUpperCase();
+  const rth = String(parcel.rth_status || "").toUpperCase();
+
+  // Rejected, pending, unverified, and ongoing parcels are strictly ineligible
+  if (st === "REJECTED" || verif === "REJECTED") return false;
+  if (
+    st === "WAITING_FOR_VIDEO" ||
+    st === "VIDEO_SUBMITTED" ||
+    st === "REUPLOAD_REQUESTED" ||
+    st === "VERIFIED" ||
+    st === "OUT_FOR_DELIVERY" ||
+    st === "RESCHEDULED" ||
+    st === "DELIVERY_FAILED" ||
+    st === "RETURN_TO_HUB" ||
+    st === "RTH_PENDING"
+  ) {
+    // Only allow if explicitly completed via delivered_at / rth_confirmed_at
+    if (deliv === "DELIVERED" || Boolean(parcel.delivered_at)) return true;
+    if (rth === "CONFIRMED" || Boolean(parcel.rth_confirmed_at)) return true;
+    return false;
+  }
+
+  return (
+    st === "DELIVERED" ||
+    deliv === "DELIVERED" ||
+    Boolean(parcel.delivered_at) ||
+    st === "RTH_CONFIRMED" ||
+    rth === "CONFIRMED" ||
+    Boolean(parcel.rth_confirmed_at)
+  );
+}
+
+// POST /api/parcels/coordinator/:parcelId/archive (Coordinator only)
+// Archives a completed parcel without deleting parcel info, submitted videos, or activity history.
+async function coordinatorArchiveParcel(req, res) {
+  let client;
+  try {
+    await ensureCustomerSchema();
+    const parcelId = String(req.params.parcelId || "").trim();
+    if (!parcelId) {
+      return res.status(400).json({ success: false, message: "Parcel ID is required." });
+    }
+
+    client = await rawPool.connect();
+    await client.query("BEGIN");
+
+    const { rows } = await client.query(
+      `SELECT parcel_id, transaction_number, seller_id, rider_id,
+              status, verification_status, delivery_status, delivered_at,
+              rth_status, rth_confirmed_at, COALESCE(is_archived, FALSE) AS is_archived
+         FROM parcels
+        WHERE parcel_id = $1
+        FOR UPDATE`,
+      [parcelId]
+    );
+
+    if (!rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ success: false, message: "Parcel not found." });
+    }
+
+    const parcel = rows[0];
+    if (Boolean(parcel.is_archived)) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        success: false,
+        code: "PARCEL_ALREADY_ARCHIVED",
+        message: "This parcel is already archived."
+      });
+    }
+
+    if (!isCompletedForArchive(parcel)) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        success: false,
+        code: "PARCEL_NOT_ARCHIVABLE",
+        message:
+          "Only completed parcel records (Delivered or Confirmed Return to Hub) can be archived. Pending, unverified, rejected, and ongoing parcels cannot be archived."
+      });
+    }
+
+    const actorName = req.user.name || "Coordinator";
+    const { rows: updatedRows } = await client.query(
+      `UPDATE parcels
+          SET is_archived = TRUE,
+              archived_at = CURRENT_TIMESTAMP,
+              archived_by = $1,
+              archived_by_name = $2,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE parcel_id = $3
+      RETURNING parcel_id, transaction_number, status, is_archived, archived_at, archived_by, archived_by_name`,
+      [req.user.user_id, actorName, parcelId]
+    );
+
+    await client.query(
+      `INSERT INTO parcel_history
+         (parcel_id, transaction_number, previous_status, new_status, actor_id, actor_name, actor_role, reason, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, 'coordinator', 'Archived', $7)`,
+      [
+        parcelId,
+        parcel.transaction_number || null,
+        parcel.status,
+        parcel.status,
+        req.user.user_id,
+        actorName,
+        `Archived completed parcel by ${actorName} (excluded from active monitoring; all records retained)`
+      ]
+    );
+
+    await client.query("COMMIT");
+
+    await logAudit(req.user, {
+      category: "Parcels",
+      action: "Archived completed parcel",
+      target: parcelId,
+      detail: `Archived completed parcel ${parcel.transaction_number || parcelId} (${parcel.status}) by ${actorName}`,
+      sellerId: parcel.seller_id,
+      riderId: parcel.rider_id
+    });
+
+    return res.json({
+      success: true,
+      message: "Completed parcel archived successfully.",
+      parcel: updatedRows[0]
+    });
+  } catch (error) {
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    console.error("coordinatorArchiveParcel error:", error);
+    return res.status(500).json({ success: false, message: "Failed to archive parcel." });
+  } finally {
+    if (client) client.release();
+  }
+}
+
+// POST /api/parcels/coordinator/:parcelId/restore (Coordinator only)
+// Restores an archived parcel back to active monitoring with full audit logging.
+async function coordinatorRestoreParcel(req, res) {
+  let client;
+  try {
+    await ensureCustomerSchema();
+    const parcelId = String(req.params.parcelId || "").trim();
+    if (!parcelId) {
+      return res.status(400).json({ success: false, message: "Parcel ID is required." });
+    }
+
+    client = await rawPool.connect();
+    await client.query("BEGIN");
+
+    const { rows } = await client.query(
+      `SELECT parcel_id, transaction_number, seller_id, rider_id, status,
+              COALESCE(is_archived, FALSE) AS is_archived, archived_by_name, archived_at
+         FROM parcels
+        WHERE parcel_id = $1
+        FOR UPDATE`,
+      [parcelId]
+    );
+
+    if (!rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ success: false, message: "Parcel not found." });
+    }
+
+    const parcel = rows[0];
+    if (!Boolean(parcel.is_archived)) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        success: false,
+        code: "PARCEL_NOT_ARCHIVED",
+        message: "This parcel is not currently archived."
+      });
+    }
+
+    const actorName = req.user.name || "Coordinator";
+    const { rows: updatedRows } = await client.query(
+      `UPDATE parcels
+          SET is_archived = FALSE,
+              archived_at = NULL,
+              archived_by = NULL,
+              archived_by_name = NULL,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE parcel_id = $1
+      RETURNING parcel_id, transaction_number, status, is_archived, archived_at, archived_by, archived_by_name`,
+      [parcelId]
+    );
+
+    await client.query(
+      `INSERT INTO parcel_history
+         (parcel_id, transaction_number, previous_status, new_status, actor_id, actor_name, actor_role, reason, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, 'coordinator', 'Restored from Archive', $7)`,
+      [
+        parcelId,
+        parcel.transaction_number || null,
+        parcel.status,
+        parcel.status,
+        req.user.user_id,
+        actorName,
+        `Restored archived parcel to active monitoring by ${actorName}`
+      ]
+    );
+
+    await client.query("COMMIT");
+
+    await logAudit(req.user, {
+      category: "Parcels",
+      action: "Restored archived parcel",
+      target: parcelId,
+      detail: `Restored parcel ${parcel.transaction_number || parcelId} from archive by ${actorName}`,
+      sellerId: parcel.seller_id,
+      riderId: parcel.rider_id
+    });
+
+    return res.json({
+      success: true,
+      message: "Parcel restored to active records.",
+      parcel: updatedRows[0]
+    });
+  } catch (error) {
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    console.error("coordinatorRestoreParcel error:", error);
+    return res.status(500).json({ success: false, message: "Failed to restore parcel." });
+  } finally {
+    if (client) client.release();
+  }
+}
+
 module.exports = {
   publicTrackParcel,
   checkSellerTransactionNumber,
@@ -5312,5 +5573,7 @@ module.exports = {
   riderRequestRth,
   coordinatorListRth,
   coordinatorConfirmRth,
+  coordinatorArchiveParcel,
+  coordinatorRestoreParcel,
   getParcelHistory
 };

@@ -5,6 +5,7 @@ import { StatCard, StatGrid } from "../components/portal.jsx";
 import {
   Avatar,
   CodBadge,
+  ConfirmDialog,
   EmptyState,
   StatusBadge,
   TableSkeleton,
@@ -32,7 +33,7 @@ import { listUsers } from "../services/userService.js";
 import { logAction } from "../store/audit.js";
 import { toast } from "../store/toast.js";
 import { getParcelAddress, syncCustomersFromParcels } from "../store/customers.js";
-import { enrichParcel } from "../services/parcelService.js";
+import { archiveParcel, enrichParcel, restoreParcel } from "../services/parcelService.js";
 import { useNetworkResource } from "../hooks/useNetworkResource.js";
 import {
   CachedDataNotice,
@@ -127,6 +128,12 @@ function mapParcel(rawParcel, index) {
     lastFailure: parcel.lastFailure || "",
     attempts: parcel.attempts || [],
     verification: parcel.verification_status || parcel.verification || "Pending",
+    isArchived: Boolean(parcel.is_archived),
+    archivedAt: parcel.archived_at || null,
+    archivedByName: parcel.archived_by_name || "",
+    canArchive:
+      !Boolean(parcel.is_archived) &&
+      (resolvedStatus === "Delivered" || resolvedStatus === "Return to Hub – Confirmed"),
     amount: Number(parcel.amount || 0),
     iso,
     dateLabel: validDate
@@ -224,6 +231,61 @@ export default function Parcels() {
     },
     { initialData: [] }
   );
+
+  const [viewMode, setViewMode] = useState("active"); // "active" | "archived"
+  const [archivedParcels, setArchivedParcels] = useState([]);
+  const [archivedLoading, setArchivedLoading] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  const [restoreTarget, setRestoreTarget] = useState(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+
+  const loadArchived = async () => {
+    setArchivedLoading(true);
+    try {
+      const data = await api("/parcels?archived=only");
+      if (Array.isArray(data?.parcels)) {
+        setArchivedParcels(data.parcels.map(mapParcel));
+      }
+    } catch {
+      /* ignore offline archive fetch */
+    } finally {
+      setArchivedLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadArchived();
+  }, []);
+
+  const handleConfirmArchive = async () => {
+    if (!archiveTarget) return;
+    setArchiveBusy(true);
+    try {
+      await archiveParcel(archiveTarget.parcelId);
+      toast(`Parcel ${archiveTarget.id} archived.`);
+      setArchiveTarget(null);
+      await Promise.all([reloadParcels(), loadArchived()]);
+    } catch (err) {
+      toast(err?.message || "Failed to archive parcel.", "error");
+    } finally {
+      setArchiveBusy(false);
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!restoreTarget) return;
+    setArchiveBusy(true);
+    try {
+      await restoreParcel(restoreTarget.parcelId);
+      toast(`Parcel ${restoreTarget.id} restored to active records.`);
+      setRestoreTarget(null);
+      await Promise.all([reloadParcels(), loadArchived()]);
+    } catch (err) {
+      toast(err?.message || "Failed to restore parcel.", "error");
+    } finally {
+      setArchiveBusy(false);
+    }
+  };
 
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState(initialStatus);
@@ -369,12 +431,16 @@ export default function Parcels() {
     return result;
   }, [parcels]);
 
+  const activeDataset = viewMode === "archived" ? archivedParcels : parcels;
+  const activeLoading = viewMode === "archived" ? archivedLoading : loading;
+
   const rows = useMemo(() => {
     const query = search.toLowerCase().trim();
 
-    const filtered = parcels.filter(
+    const filtered = activeDataset.filter(
       (parcel) =>
-        (status === "All Status" ||
+        (viewMode === "archived" ||
+          status === "All Status" ||
           parcel.status === status ||
           (status === "Failed Delivery" && (parcel.status === "Failed Delivery" || parcel.status === "Rejected" || parcel.status === "Return to Hub" || String(parcel.status || "").startsWith("Return to Hub") || parcel.returnToHub)) ||
           (status === "Failed / Return to Hub" && (parcel.status === "Failed Delivery" || parcel.status === "Rejected" || parcel.status === "Return to Hub" || String(parcel.status || "").startsWith("Return to Hub") || parcel.returnToHub)) ||
@@ -387,6 +453,7 @@ export default function Parcels() {
             parcel.recipient,
             parcel.address,
             parcel.rider,
+            parcel.archivedByName,
           ].some((value) =>
             String(value || "").toLowerCase().includes(query)
           ))
@@ -402,7 +469,7 @@ export default function Parcels() {
       if (first < second) return -direction;
       return 0;
     });
-  }, [parcels, search, status, sort]);
+  }, [activeDataset, viewMode, search, status, sort]);
 
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
@@ -817,13 +884,49 @@ export default function Parcels() {
 
       {/* PARCEL RECORDS LIST */}
       <section className={`rounded-2xl border border-[#e5e8ee] bg-white shadow-sm dark:border-night-line dark:bg-night-panel p-[26px] max-[600px]:p-4 ${reportOpen ? "print:hidden" : ""}`}>
-        <div className="mb-[18px] max-[820px]:hidden">
-          <h2 className="text-[19px] font-bold mb-[5px]">
-            Parcel Records
-          </h2>
-          <p className="text-xs text-[#999]">
-            Search, filter and open a parcel to see its tracking timeline, reschedule history, and proof of delivery.
-          </p>
+        <div className="mb-[18px] flex flex-wrap items-center justify-between gap-3">
+          <div className="max-[820px]:hidden">
+            <h2 className="text-[19px] font-bold mb-[5px]">
+              {viewMode === "archived" ? "Archived Completed Parcels" : "Parcel Records"}
+            </h2>
+            <p className="text-xs text-[#999]">
+              {viewMode === "archived"
+                ? "Completed records excluded from active monitoring. All parcel details, videos, and audit history remain intact."
+                : "Search, filter and open a parcel to see its tracking timeline, reschedule history, and proof of delivery."}
+            </p>
+          </div>
+          <div className="inline-flex items-center rounded-xl border border-[#e5e8ee] bg-[#f8fafc] p-1 dark:border-night-line dark:bg-night-head">
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode("active");
+                setPage(1);
+              }}
+              className={`rounded-lg px-3 py-1.5 text-[12.5px] font-bold transition ${
+                viewMode === "active"
+                  ? "bg-brand text-white shadow-xs"
+                  : "text-[#64748b] hover:text-brand dark:text-[#c7bfb7]"
+              }`}
+            >
+              Active ({parcels.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode("archived");
+                setPage(1);
+                loadArchived();
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-bold transition ${
+                viewMode === "archived"
+                  ? "bg-brand text-white shadow-xs"
+                  : "text-[#64748b] hover:text-brand dark:text-[#c7bfb7]"
+              }`}
+            >
+              <Icon name="archive" className="text-[12px]" />
+              <span>Archived ({archivedParcels.length})</span>
+            </button>
+          </div>
         </div>
 
         {isStaleOffline && <CachedDataNotice updatedAt={cachedAt} />}
@@ -931,13 +1034,20 @@ export default function Parcels() {
                         status={parcel.status}
                         icon={statusIcons[parcel.status]}
                       />
-                      {parcel.deliveryHold && (
+                      {parcel.isArchived && (
+                        <span className="mt-1 block text-[11px] font-semibold text-slate-500 dark:text-[#a8a098]">
+                          <Icon name="archive" className="mr-1 text-[10px]" />
+                          Archived{parcel.archivedByName ? ` by ${parcel.archivedByName}` : ""}
+                          {parcel.archivedAt ? ` · ${formatDay(parcel.archivedAt)}` : ""}
+                        </span>
+                      )}
+                      {parcel.deliveryHold && !parcel.isArchived && (
                         <span className="mt-1 block text-[11.5px] font-semibold text-[#b45309]">
                           <Icon name="hand" className="mr-1" />
                           Delivery Hold{parcel.deliveryHoldReason ? ` (${parcel.deliveryHoldReason})` : ""}
                         </span>
                       )}
-                      {parcel.rescheduled && !parcel.returnToHub && parcel.scheduledFor && (
+                      {parcel.rescheduled && !parcel.returnToHub && !parcel.isArchived && parcel.scheduledFor && (
                         <span className="mt-1 block text-[11.5px] font-semibold text-[#c98200]">
                           Day {parcel.rescheduleCount || 1}/3 · {formatDay(parcel.scheduledFor)}
                         </span>
@@ -945,15 +1055,46 @@ export default function Parcels() {
                     </td>
 
                     <td className={`${td} text-center`}>
-                      <Link
-                        to={`/parcels/${encodeURIComponent(parcel.parcelId)}`}
-                        onClick={(event) => event.stopPropagation()}
-                        title="View full parcel details"
-                        aria-label={`View full details for ${parcel.id}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-brand/30 bg-brand-softer text-brand transition hover:bg-brand hover:text-white dark:border-night-line dark:bg-night-head"
-                      >
-                        <Icon name="eye" className="text-[13.5px]" />
-                      </Link>
+                      <div className="inline-flex items-center justify-center gap-1.5">
+                        <Link
+                          to={`/parcels/${encodeURIComponent(parcel.parcelId)}`}
+                          onClick={(event) => event.stopPropagation()}
+                          title="View full parcel details"
+                          aria-label={`View full details for ${parcel.id}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-brand/30 bg-brand-softer text-brand transition hover:bg-brand hover:text-white dark:border-night-line dark:bg-night-head"
+                        >
+                          <Icon name="eye" className="text-[13.5px]" />
+                        </Link>
+                        {parcel.canArchive && (
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setArchiveTarget(parcel);
+                            }}
+                            title="Archive completed parcel"
+                            aria-label={`Archive ${parcel.id}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-brand hover:bg-brand hover:text-white dark:border-night-line dark:bg-night-head dark:text-[#d1c9c2]"
+                          >
+                            <Icon name="archive" className="text-[13px]" />
+                          </button>
+                        )}
+                        {parcel.isArchived && (
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setRestoreTarget(parcel);
+                            }}
+                            title="Restore parcel to active records"
+                            aria-label={`Restore ${parcel.id}`}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-[11.5px] font-bold text-emerald-700 transition hover:bg-emerald-600 hover:text-white dark:border-emerald-800/50 dark:bg-emerald-950/30 dark:text-emerald-300"
+                          >
+                            <Icon name="rotate-ccw" className="text-[12px]" />
+                            <span>Restore</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1034,11 +1175,41 @@ export default function Parcels() {
                   </p>
                 </div>
 
-                <div className="mt-3 flex items-center justify-between border-t border-[#eee] pt-2.5 text-[12px] dark:border-night-line">
-                  <span className="text-[#999]">{parcel.dateLabel}</span>
-                  <span className="font-semibold text-brand">
-                    View details <Icon name="chevron-right" className="ml-1 text-[10px]" />
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#eee] pt-2.5 text-[12px] dark:border-night-line">
+                  <span className="text-[#999]">
+                    {parcel.isArchived
+                      ? `Archived${parcel.archivedByName ? ` by ${parcel.archivedByName}` : ""}`
+                      : parcel.dateLabel}
                   </span>
+                  <div className="flex items-center gap-2">
+                    {parcel.canArchive && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setArchiveTarget(parcel);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-bold text-slate-600 hover:border-brand hover:text-brand dark:border-night-line dark:bg-night-panel dark:text-[#d1c9c2]"
+                      >
+                        <Icon name="archive" className="text-[11px]" /> Archive
+                      </button>
+                    )}
+                    {parcel.isArchived && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRestoreTarget(parcel);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11.5px] font-bold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:border-emerald-800/50 dark:bg-emerald-950/30 dark:text-emerald-300"
+                      >
+                        <Icon name="rotate-ccw" className="text-[11px]" /> Restore
+                      </button>
+                    )}
+                    <span className="font-semibold text-brand">
+                      View details <Icon name="chevron-right" className="ml-1 text-[10px]" />
+                    </span>
+                  </div>
                 </div>
               </article>
             ))}
@@ -1046,6 +1217,32 @@ export default function Parcels() {
 
         <Pagination page={page} pageSize={PAGE_SIZE} total={rows.length} onPage={setPage} />
       </section>
+
+      <ConfirmDialog
+        open={Boolean(archiveTarget)}
+        title="Archive Completed Parcel?"
+        message={
+          archiveTarget
+            ? `Archive ${archiveTarget.id} (${archiveTarget.status})? This excludes it from active monitoring while keeping all parcel info, submitted videos, and verification history permanently intact.`
+            : ""
+        }
+        confirmLabel={archiveBusy ? "Archiving..." : "Archive Parcel"}
+        onCancel={() => !archiveBusy && setArchiveTarget(null)}
+        onConfirm={handleConfirmArchive}
+      />
+
+      <ConfirmDialog
+        open={Boolean(restoreTarget)}
+        title="Restore Archived Parcel?"
+        message={
+          restoreTarget
+            ? `Restore ${restoreTarget.id} back to Active Parcel Records? This action will be recorded in the audit log and parcel history.`
+            : ""
+        }
+        confirmLabel={archiveBusy ? "Restoring..." : "Restore Parcel"}
+        onCancel={() => !archiveBusy && setRestoreTarget(null)}
+        onConfirm={handleConfirmRestore}
+      />
     </>
   );
 }
