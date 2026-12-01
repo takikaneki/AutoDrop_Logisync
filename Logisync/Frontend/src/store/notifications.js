@@ -2,6 +2,7 @@ import { createStore } from "./createStore.js";
 import { api, getRole, getUser } from "../api.js";
 import { listMessages } from "../services/messageService.js";
 import { isOnline } from "../utils/network.js";
+import { isNotifRead, markNotifsRead, syncNotifReads } from "./notificationReads.js";
 
 // Notifications ng Coordinator (local + live backend sync for parcels & messages).
 // Ang Coordinator ang gumagawa ng announcements kaya HINDI dapat nagno-notif sa sarili niya ang announcements.
@@ -39,6 +40,7 @@ if (Array.isArray(store.get())) {
 export const useNotifications = () => purgeSelfAnnouncements(store.use());
 
 export const markRead = (id) => {
+  markNotifsRead([id]);
   store.set((l) => purgeSelfAnnouncements(l).map((n) => (n.id === id ? { ...n, read: true } : n)));
   if (typeof id === "string" && id.startsWith("dup-claim:")) {
     const alertId = id.slice("dup-claim:".length);
@@ -52,6 +54,7 @@ export const markRead = (id) => {
 
 export const markAllRead = () => {
   const current = purgeSelfAnnouncements(store.get());
+  markNotifsRead(current.map((n) => n.id));
   current.forEach((n) => {
     if (!n.read && typeof n.id === "string" && n.id.startsWith("dup-claim:")) {
       const alertId = n.id.slice("dup-claim:".length);
@@ -92,6 +95,10 @@ export async function syncCoordinatorNotificationsFromServer() {
   syncing = true;
   notifSyncStore.set((s) => ({ ...s, syncing: true }));
   try {
+    await syncNotifReads();
+    // Back-fill: items already marked read on this device before durable read-state existed
+    const legacyRead = (store.get() || []).filter((n) => n?.read && n.id && !isNotifRead(n.id)).map((n) => n.id);
+    if (legacyRead.length) markNotifsRead(legacyRead);
     const me = Number(getUser()?.user_id);
     const [messages, parcelsRes, dupClaimsRes] = await Promise.all([
       listMessages().catch(() => []),
@@ -210,6 +217,12 @@ export async function syncCoordinatorNotificationsFromServer() {
 
     if (incoming.length === 0) return;
 
+    // A notification that was ever marked as read (on this device or any other) must never come back unread
+    // — even if it was pruned from the local list and re-generated from current parcel state.
+    incoming.forEach((item) => {
+      if (item.type !== "DUPLICATE_CLAIM_WARNING" && isNotifRead(item.id)) item.read = true;
+    });
+
     store.set((prev) => {
       const byId = new Map(prev.map((item) => [item.id, item]));
       let changed = false;
@@ -222,7 +235,7 @@ export async function syncCoordinatorNotificationsFromServer() {
         } else {
           // For duplicate-claim alerts, server status/attempts/pinned/read stay authoritative (never deleted)
           const isDup = item.type === "DUPLICATE_CLAIM_WARNING";
-          const nextRead = isDup ? Boolean(item.read) : Boolean(existing.read || item.read);
+          const nextRead = isDup ? Boolean(item.read) : Boolean(existing.read || item.read || isNotifRead(item.id));
           if (
             existing.read !== nextRead ||
             existing.title !== item.title ||

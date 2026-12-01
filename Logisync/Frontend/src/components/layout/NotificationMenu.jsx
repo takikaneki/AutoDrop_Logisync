@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import useClickOutside from "../../hooks/useClickOutside.js";
 import { markAllPortalRead, markPortalRead, usePortalNotifications } from "../../store/portalNotifications.js";
 import { classifyNotification, timeAgo } from "../../store/notifications.js";
+import { shouldPopupNotification } from "../../store/notificationReads.js";
 import { usePrefs } from "../../store/prefs.js";
 import { notifyPopup } from "../../store/toast.js";
 import { toPath } from "./navConfig.js";
@@ -51,7 +52,7 @@ export default function NotificationMenu({ role, btnClass }) {
       seenIdsRef.current = ids;
       return;
     }
-    const fresh = items.filter((n) => !n.read && !seenIdsRef.current.has(n.id));
+    const fresh = items.filter((n) => !n.read && !seenIdsRef.current.has(n.id) && shouldPopupNotification(n));
     seenIdsRef.current = ids;
     if (fresh.length > 0) {
       const n = fresh[0];

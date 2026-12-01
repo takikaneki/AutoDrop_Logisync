@@ -7,7 +7,7 @@ import { filterAnnouncementsForRole, syncAnnouncementsFromServer, useAnnouncemen
 import { MAX_RESCHEDULES, STAGE, useAssignedParcels, useMyDeliveries } from "./riderDeliveries.js";
 import { formatDay } from "../utils/format.js";
 import { isOnline, readViewCache, useReconnectRefresh, writeViewCache } from "../utils/network.js";
-import { createStore } from "./createStore.js";
+import { markNotifsRead, syncNotifReads, useNotifReadMap } from "./notificationReads.js";
 
 // Role-Based at Owner-Isolated Notifications para sa Seller at Rider:
 // - SELLER:
@@ -21,17 +21,12 @@ import { createStore } from "./createStore.js";
 //      Return to Hub (RTH), at Delivery Hold.
 //   3. Unread Direct Messages para sa Rider.
 
-const readStore = createStore({}, "pt-portal-read");
 const uid = () => String(getUser()?.user_id ?? "");
 
-export const markPortalRead = (id) =>
-  readStore.set((s) => ({ ...s, [uid()]: { ...(s[uid()] || {}), [id]: 1 } }));
+// Read-state is durable: saved on this device AND on the server (see store/notificationReads.js)
+export const markPortalRead = (id) => markNotifsRead([id]);
 
-export const markAllPortalRead = (ids) =>
-  readStore.set((s) => ({
-    ...s,
-    [uid()]: { ...(s[uid()] || {}), ...Object.fromEntries(ids.map((i) => [i, 1])) },
-  }));
+export const markAllPortalRead = (ids) => markNotifsRead(ids);
 
 function extractNoteText(note) {
   if (!note) return "";
@@ -55,7 +50,7 @@ function parseNotesList(rawNotes) {
 
 export function usePortalNotifications(roleProp) {
   const activeRole = String(roleProp || getRole() || "").trim().toLowerCase();
-  const readMap = readStore.use();
+  const readMap = useNotifReadMap();
   const rawAnnouncements = useAnnouncements(activeRole);
   const assigned = useAssignedParcels();
   const myDeliveries = useMyDeliveries();
@@ -88,6 +83,7 @@ export function usePortalNotifications(roleProp) {
 
     const next = [];
     try {
+      await syncNotifReads();
       await syncAnnouncementsFromServer();
 
       // 1. Direct Messages para lang sa naka-login na user (receiver_id === me)
@@ -231,7 +227,7 @@ export function usePortalNotifications(roleProp) {
 
   const items = useMemo(() => {
     if (activeRole !== "seller" && activeRole !== "rider") return [];
-    const mine = readMap[uid()] || {};
+    const mine = readMap;
     const byId = new Map();
     const pushUnique = (item) => {
       if (!item?.id) return;

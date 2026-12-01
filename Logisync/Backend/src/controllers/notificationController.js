@@ -763,8 +763,75 @@ async function resolveDuplicateClaimAlert(req, res) {
   }
 }
 
+// ── Persistent per-user notification read state (survives device/browser storage eviction) ──
+let readsSchemaEnsured = false;
+async function ensureNotificationReadsSchema() {
+  if (readsSchemaEnsured) return;
+  await rawPool.query(
+    `CREATE TABLE IF NOT EXISTS notification_reads (
+       user_id INTEGER NOT NULL,
+       notif_id VARCHAR(200) NOT NULL,
+       read_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       PRIMARY KEY (user_id, notif_id)
+     )`
+  );
+  readsSchemaEnsured = true;
+}
+
+// GET /api/notifications/reads — returns this user's read notification IDs
+async function listNotificationReads(req, res) {
+  try {
+    await ensureNotificationReadsSchema();
+    const userId = Number(req.user.user_id);
+    const result = await rawPool.query(
+      `SELECT notif_id FROM notification_reads
+        WHERE user_id = $1
+        ORDER BY read_at DESC
+        LIMIT 5000`,
+      [userId]
+    );
+    return res.json({ success: true, ids: result.rows.map((r) => r.notif_id) });
+  } catch (error) {
+    console.error("listNotificationReads error:", error);
+    return res.status(500).json({ success: false, message: "Failed to load notification read state." });
+  }
+}
+
+// POST /api/notifications/reads { ids: string[] } — persists read state (never deletes notifications)
+async function markNotificationsRead(req, res) {
+  try {
+    await ensureNotificationReadsSchema();
+    const userId = Number(req.user.user_id);
+    const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const ids = [
+      ...new Set(
+        rawIds
+          .map((v) => String(v ?? "").trim())
+          .filter((v) => v && v.length <= 200)
+      ),
+    ].slice(0, 500);
+
+    if (ids.length === 0) {
+      return res.json({ success: true, count: 0 });
+    }
+
+    await rawPool.query(
+      `INSERT INTO notification_reads (user_id, notif_id)
+       SELECT $1, UNNEST($2::text[])
+       ON CONFLICT (user_id, notif_id) DO NOTHING`,
+      [userId, ids]
+    );
+    return res.json({ success: true, count: ids.length });
+  } catch (error) {
+    console.error("markNotificationsRead error:", error);
+    return res.status(500).json({ success: false, message: "Failed to save notification read state." });
+  }
+}
+
 module.exports = {
   DEFAULT_PREFERENCES,
+  listNotificationReads,
+  markNotificationsRead,
   getPreferences,
   updatePreferences,
   getVapidPublicKey,

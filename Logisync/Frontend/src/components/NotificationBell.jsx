@@ -10,6 +10,7 @@ import {
   useNotifications,
 } from "../store/notifications.js";
 import { usePrefs } from "../store/prefs.js";
+import { shouldPopupNotification } from "../store/notificationReads.js";
 import { notifyPopup } from "../store/toast.js";
 import { useNetworkStatus } from "../utils/network.js";
 import { NotificationListSkeleton } from "./Skeletons.jsx";
@@ -71,7 +72,7 @@ export default function NotificationBell() {
       seenIdsRef.current = ids;
       return;
     }
-    const fresh = notifications.filter((n) => !n.read && !seenIdsRef.current.has(n.id));
+    const fresh = notifications.filter((n) => !n.read && !seenIdsRef.current.has(n.id) && shouldPopupNotification(n));
     seenIdsRef.current = ids;
     if (fresh.length > 0) {
       const n = fresh[0];

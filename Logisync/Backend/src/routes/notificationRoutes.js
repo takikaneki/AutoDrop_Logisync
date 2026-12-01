@@ -11,9 +11,14 @@ const {
   getDuplicateClaimAlertDetail,
   markDuplicateClaimAlertRead,
   resolveDuplicateClaimAlert,
+  listNotificationReads,
+  markNotificationsRead,
 } = require("../controllers/notificationController");
 
 const router = express.Router();
+
+router.get("/reads", authenticateToken, listNotificationReads);
+router.post("/reads", authenticateToken, markNotificationsRead);
 
 router.get("/preferences", authenticateToken, getPreferences);
 router.put("/preferences", authenticateToken, updatePreferences);
