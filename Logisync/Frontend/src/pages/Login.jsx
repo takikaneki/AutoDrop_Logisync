@@ -514,7 +514,7 @@ export default function Login({ portalRole: propPortalRole } = {}) {
   }
 
   const inputWrap =
-    "flex items-center gap-3 border border-slate-200 rounded-xl px-4 h-12 bg-slate-50/60 transition duration-150 focus-within:bg-white focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/15 hover:border-slate-300";
+    "flex items-center gap-2.5 sm:gap-3 border border-slate-200 rounded-xl px-3.5 sm:px-4 h-11 sm:h-12 bg-slate-50/60 transition duration-150 focus-within:bg-white focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/15 hover:border-slate-300";
 
   return (
     <div className="relative flex min-h-[100dvh] w-full flex-col justify-between overflow-x-hidden">
@@ -522,7 +522,7 @@ export default function Login({ portalRole: propPortalRole } = {}) {
 
       {/* Top Navigation Header matching the Welcome Page */}
       <header className="relative z-10 w-full border-b border-slate-200/70 bg-white/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:gap-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:gap-4 sm:px-6 sm:py-3 lg:px-8">
           <button
             type="button"
             onClick={() => setShowIntro(true)}
@@ -532,11 +532,11 @@ export default function Login({ portalRole: propPortalRole } = {}) {
               src={SPX_LOGO_DATA_URL}
               alt="SPX Express"
               draggable={false}
-              className="h-6 w-auto shrink-0 object-contain transition-transform group-hover:scale-105 sm:h-9"
+              className="h-5 w-auto shrink-0 object-contain transition-transform group-hover:scale-105 sm:h-9"
             />
             <span className="h-4 w-px shrink-0 bg-slate-200 sm:h-6" aria-hidden="true" />
             <div className="shrink-0 leading-none">
-              <span className="block whitespace-nowrap text-[14.5px] font-extrabold tracking-tight text-slate-900 sm:text-lg">
+              <span className="block whitespace-nowrap text-[13.5px] font-extrabold tracking-tight text-slate-900 sm:text-lg">
                 LogiSync
               </span>
               <span className="hidden text-[9px] font-bold uppercase tracking-widest text-brand sm:block">
@@ -549,16 +549,16 @@ export default function Login({ portalRole: propPortalRole } = {}) {
             <button
               type="button"
               onClick={() => setContactOpen(true)}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11.5px] font-bold text-slate-600 transition hover:border-orange-200 hover:bg-orange-50 hover:text-[#d9482b] sm:px-3.5 sm:text-xs"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 transition hover:border-orange-200 hover:bg-orange-50 hover:text-[#d9482b] sm:px-3.5 sm:py-1.5 sm:text-xs"
             >
-              <Icon name="headset" className="text-[11px] text-[#d9482b] sm:text-xs" />
+              <Icon name="headset" className="text-[10.5px] text-[#d9482b] sm:text-xs" />
               <span className="sm:hidden">Contact</span>
               <span className="hidden sm:inline">Contact Us</span>
             </button>
             <button
               type="button"
               onClick={() => setShowIntro(true)}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-100 px-3 py-1.5 text-[11.5px] font-bold text-slate-700 transition hover:bg-slate-200 sm:px-3.5 sm:text-xs"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-slate-200 sm:px-3.5 sm:py-1.5 sm:text-xs"
             >
               <Icon name="arrow-left" className="text-[10px]" />
               <span className="sm:hidden">Back</span>
@@ -569,32 +569,32 @@ export default function Login({ portalRole: propPortalRole } = {}) {
       </header>
 
       {/* Centered Sign-In Form */}
-      <main className="relative z-10 mx-auto my-auto flex w-full max-w-[560px] flex-1 items-center justify-center px-4 py-6 sm:px-6 sm:py-10">
+      <main className="relative z-10 mx-auto my-auto flex w-full max-w-[560px] flex-1 items-center justify-center px-4 py-5 sm:px-6 sm:py-10">
         <div className="w-full animate-popup overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.08)]">
           {/* Top orange brand accent strip */}
           <div className="h-1.5 w-full bg-gradient-to-r from-[#d9482b] via-amber-500 to-[#c84227]" />
 
-          <div className="px-5 py-6 sm:px-10 sm:py-8">
+          <div className="px-5 py-5 sm:px-10 sm:py-8">
             {/* Logo + title */}
-            <div className="mb-6 text-center">
+            <div className="mb-5 text-center sm:mb-6">
               <img
                 src={SPX_LOGO_DATA_URL}
                 alt="SPX Express"
                 draggable={false}
-                className="mx-auto mb-3 h-11 w-auto object-contain sm:h-12"
+                className="mx-auto mb-2.5 h-9 w-auto object-contain sm:mb-3 sm:h-12"
               />
-              <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">LogiSync</h1>
-              <p className="mt-1 text-sm text-slate-500">Sign in to access your LogiSync account</p>
+              <h1 className="text-[20px] font-extrabold tracking-tight text-slate-900 sm:text-2xl">LogiSync</h1>
+              <p className="mt-1 text-[12.5px] text-slate-500 sm:text-sm">Sign in to access your LogiSync account</p>
             </div>
 
             <form onSubmit={handleSubmit} noValidate name="login" method="POST" action="#">
               {/* Email / Username field */}
-              <div className="mb-4">
-                <label htmlFor="email" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600">
+              <div className="mb-3.5 sm:mb-4">
+                <label htmlFor="email" className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
                   Email / Username
                 </label>
                 <div className={inputWrap}>
-                  <Icon name="mail" className="shrink-0 text-base text-slate-400" />
+                  <Icon name="mail" className="shrink-0 text-[15px] text-slate-400 sm:text-base" />
                   <input
                     id="email"
                     name="email"
@@ -615,18 +615,18 @@ export default function Login({ portalRole: propPortalRole } = {}) {
                       }
                     }}
                     placeholder="Enter your email or username"
-                    className="min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400 sm:text-[15px]"
+                    className="min-w-0 flex-1 bg-transparent text-[13px] text-slate-800 outline-none placeholder:text-slate-400 sm:text-[15px]"
                   />
                 </div>
               </div>
 
               {/* Password field */}
-              <div className="mb-4">
-                <label htmlFor="password" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600">
+              <div className="mb-3.5 sm:mb-4">
+                <label htmlFor="password" className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600 sm:text-xs">
                   Password
                 </label>
                 <div className={inputWrap}>
-                  <Icon name="lock" className="shrink-0 text-base text-slate-400" />
+                  <Icon name="lock" className="shrink-0 text-[15px] text-slate-400 sm:text-base" />
                   <input
                     id="password"
                     name="password"
@@ -638,20 +638,20 @@ export default function Login({ portalRole: propPortalRole } = {}) {
                       setPassword(e.target.value);
                     }}
                     placeholder="Enter your password"
-                    className="min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400 sm:text-[15px]"
+                    className="min-w-0 flex-1 bg-transparent text-[13px] text-slate-800 outline-none placeholder:text-slate-400 sm:text-[15px]"
                   />
                   <button
                     type="button"
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     onClick={() => setShowPassword((v) => !v)}
-                    className="p-1 text-base text-slate-400 transition-colors hover:text-slate-700 focus:outline-none"
+                    className="p-1 text-[15px] text-slate-400 transition-colors hover:text-slate-700 focus:outline-none sm:text-base"
                   >
                     <Icon name={showPassword ? "eye-off" : "eye"} />
                   </button>
                 </div>
 
                 {/* Remember me */}
-                <div className="mt-2.5 flex items-center text-xs">
+                <div className="mt-2.5 flex items-center text-[11.5px] sm:text-xs">
                   <label className="flex cursor-pointer select-none items-center gap-2 text-slate-600 transition-colors hover:text-slate-800">
                     <input
                       id="remember-me"
@@ -659,7 +659,7 @@ export default function Login({ portalRole: propPortalRole } = {}) {
                       type="checkbox"
                       checked={rememberMe}
                       onChange={handleRememberMeChange}
-                      className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-brand"
+                      className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-brand sm:h-4 sm:w-4"
                     />
                     <span className="font-medium">Remember me</span>
                   </label>
@@ -689,14 +689,14 @@ export default function Login({ portalRole: propPortalRole } = {}) {
               )}
 
               {/* Terms and Conditions & Privacy Policy agreement checkbox */}
-              <div className="mb-5 flex items-start gap-2.5 text-xs leading-relaxed text-slate-600">
+              <div className="mb-4 flex items-start gap-2 text-[11.5px] leading-relaxed text-slate-600 sm:mb-5 sm:gap-2.5 sm:text-xs">
                 <input
                   id="legal-agreement-checkbox"
                   type="checkbox"
                   checked={agreed}
                   onChange={handleCheckboxChange}
                   aria-describedby="terms-hint"
-                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-brand"
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-slate-300 accent-brand sm:h-4 sm:w-4"
                 />
                 <label
                   htmlFor="legal-agreement-checkbox"
@@ -735,11 +735,11 @@ export default function Login({ portalRole: propPortalRole } = {}) {
               <button
                 type="submit"
                 disabled={loading || !agreed}
-                className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-brand px-5 py-3.5 text-base font-extrabold text-white shadow-lg shadow-orange-500/25 transition duration-150 hover:bg-brand-dark active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:active:scale-100"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 py-3 text-[14px] font-extrabold text-white shadow-lg shadow-orange-500/25 transition duration-150 hover:bg-brand-dark active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:active:scale-100 sm:gap-2.5 sm:py-3.5 sm:text-base"
               >
                 {loading ? (
                   <>
-                    <Icon name="loader-2" className="text-base animate-spin" />
+                    <Icon name="loader-2" className="text-sm animate-spin sm:text-base" />
                     <span>Signing in...</span>
                   </>
                 ) : (
@@ -751,7 +751,7 @@ export default function Login({ portalRole: propPortalRole } = {}) {
               </button>
 
               {/* Forgot password */}
-              <div className="mt-4 flex justify-end">
+              <div className="mt-3.5 flex justify-end sm:mt-4">
                 <button
                   type="button"
                   onClick={() => {
@@ -763,7 +763,7 @@ export default function Login({ portalRole: propPortalRole } = {}) {
                     setError("");
                     setForgotOpen(true);
                   }}
-                  className="text-xs font-bold text-brand transition-colors hover:text-brand-dark"
+                  className="text-[11.5px] font-bold text-brand transition-colors hover:text-brand-dark sm:text-xs"
                 >
                   Forgot password?
                 </button>
@@ -771,26 +771,26 @@ export default function Login({ portalRole: propPortalRole } = {}) {
             </form>
 
             {/* Information notice + SPX Express Branding + Footer */}
-            <div className="mt-6 border-t border-slate-100 pt-4">
-              <p className="mb-3 flex items-start gap-2 text-xs leading-snug text-slate-500">
-                <Icon name="info" className="mt-0.5 shrink-0 text-sm text-brand" />
+            <div className="mt-5 border-t border-slate-100 pt-3.5 sm:mt-6 sm:pt-4">
+              <p className="mb-3 flex items-start gap-2 text-[11px] leading-snug text-slate-500 sm:text-xs">
+                <Icon name="info" className="mt-0.5 shrink-0 text-[13px] text-brand sm:text-sm" />
                 <span>Seller and Rider accounts are created and managed by the Hub Coordinator.</span>
               </p>
 
               {/* "Developed for: SPX Express" branding below the sign-in form */}
-              <div className="mb-3 flex items-center justify-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/90 px-4 py-2">
-                <span className="text-xs font-semibold tracking-wide text-slate-500">
+              <div className="mb-2.5 flex items-center justify-center gap-2 rounded-xl border border-slate-100 bg-slate-50/90 px-4 py-1.5 sm:mb-3 sm:gap-2.5 sm:py-2">
+                <span className="text-[11px] font-semibold tracking-wide text-slate-500 sm:text-xs">
                   Developed for:
                 </span>
                 <img
                   src={SPX_LOGO_DATA_URL}
                   alt="SPX Express"
                   draggable={false}
-                  className="h-6 w-auto object-contain"
+                  className="h-5 w-auto object-contain sm:h-6"
                 />
               </div>
 
-              <footer className="text-center text-[11px] font-medium text-slate-400">
+              <footer className="text-center text-[10px] font-medium text-slate-400 sm:text-[11px]">
                 © 2026 {COPYRIGHT_OWNER}. All rights reserved.
               </footer>
             </div>

@@ -190,19 +190,19 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
 
         {/* Clean Centered Brand Header (single Help button kept at the bottom) */}
         <header className="relative z-10 flex items-center justify-center pt-1.5">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <img
               src={SPX_LOGO_DATA_URL}
               alt="SPX Express"
               draggable={false}
-              className="h-6 w-auto object-contain brightness-0 invert"
+              className="h-5 w-auto object-contain brightness-0 invert"
             />
-            <span className="h-4 w-px bg-white/35" aria-hidden="true" />
+            <span className="h-3.5 w-px bg-white/35" aria-hidden="true" />
             <div className="leading-none">
-              <span className="block text-[15px] font-black tracking-tight text-white">
+              <span className="block text-[13.5px] font-black tracking-tight text-white">
                 LogiSync
               </span>
-              <span className="mt-0.5 block text-[9px] font-bold uppercase tracking-[0.14em] text-white/85">
+              <span className="mt-0.5 block text-[8.5px] font-bold uppercase tracking-[0.13em] text-white/85">
                 Trece Martires Hub
               </span>
             </div>
@@ -290,18 +290,18 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
 
         {/* Dynamic Onboarding Copy */}
         <div className="text-center">
-          <h1 className="text-[26px] font-black leading-[1.12] tracking-tight text-slate-900">
+          <h1 className="text-[22px] font-black leading-[1.14] tracking-tight text-slate-900">
             <span className="block">{active.headlineTop}</span>
             <span className="text-[#ee4d2d]">{active.headlineAccent}</span>
           </h1>
-          <p className="mx-auto mt-2.5 max-w-[310px] min-h-[40px] text-[13px] font-medium leading-[1.45] text-slate-500">
+          <p className="mx-auto mt-2 max-w-[295px] min-h-[36px] text-[12px] font-medium leading-[1.45] text-slate-500">
             {active.subtitle}
           </p>
         </div>
 
         {/* Interactive Slide Dots */}
         <div
-          className="mt-3.5 mb-5 flex items-center justify-center gap-1.5"
+          className="mt-3 mb-4 flex items-center justify-center gap-1.5"
           role="tablist"
           aria-label="Feature highlights"
         >
@@ -325,36 +325,36 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
         </div>
 
         {/* Thumb-Zone CTA Stack (single Help CTA) */}
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           <button
             type="button"
             data-no-drag="true"
             onClick={onSignIn}
-            className="flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#ee4d2d] px-6 text-[15.5px] font-extrabold text-white shadow-[0_10px_24px_rgba(238,77,45,0.34)] transition active:scale-[0.985] hover:bg-[#d94122]"
+            className="flex h-[46px] w-full items-center justify-center gap-2 rounded-full bg-[#ee4d2d] px-6 text-[14px] font-extrabold text-white shadow-[0_10px_24px_rgba(238,77,45,0.32)] transition active:scale-[0.985] hover:bg-[#d94122]"
           >
             <span>Sign In</span>
-            <Icon name="arrow-right" className="text-[14px]" />
+            <Icon name="arrow-right" className="text-[13px]" />
           </button>
 
           <button
             type="button"
             data-no-drag="true"
             onClick={onContact}
-            className="flex h-[46px] w-full items-center justify-center gap-2 rounded-full border border-orange-100 bg-[#fff4ef] px-6 text-[13.5px] font-bold text-[#d9482b] transition active:scale-[0.985] hover:bg-[#ffe8de]"
+            className="flex h-[42px] w-full items-center justify-center gap-2 rounded-full border border-orange-100 bg-[#fff4ef] px-6 text-[12.5px] font-bold text-[#d9482b] transition active:scale-[0.985] hover:bg-[#ffe8de]"
           >
-            <Icon name="headset" className="text-[13px]" />
+            <Icon name="headset" className="text-[12px]" />
             <span>Need Help? Contact Hub</span>
           </button>
         </div>
 
         {/* Subtle SPX Express Footer Attribution */}
-        <div className="mt-4 flex items-center justify-center gap-1.5 text-[10.5px] font-semibold text-slate-400">
+        <div className="mt-3.5 flex items-center justify-center gap-1.5 text-[10px] font-semibold text-slate-400">
           <span>Developed for</span>
           <img
             src={SPX_LOGO_DATA_URL}
             alt="SPX Express"
             draggable={false}
-            className="h-3.5 w-auto object-contain opacity-90"
+            className="h-3 w-auto object-contain opacity-90"
           />
           <span>· Verify &amp; Deliver</span>
         </div>
