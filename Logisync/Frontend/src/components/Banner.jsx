@@ -42,7 +42,7 @@ export default function Banner() {
 
       <div className="relative px-9 py-9 max-w-[620px] max-[600px]:px-6">
         <span className="inline-block mb-3 px-3 py-1 rounded-full bg-white/20 text-[12px] font-bold tracking-wide">
-          WELCOME BACK, {name.toUpperCase()}
+          WELCOME, {name.toUpperCase()}
         </span>
         <h2 className="text-[34px] leading-tight font-extrabold mb-2 max-[600px]:text-[26px]">Verify. Track. Deliver.</h2>
         <p className="text-[15px] leading-relaxed text-white/90 mb-5">

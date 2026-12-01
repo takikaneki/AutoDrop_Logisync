@@ -7,7 +7,7 @@ import { CodBadge, Modal } from "../../components/ui.jsx";
 import RecentScans from "../../components/rider/RecentScans.jsx";
 import FailureReasonSelect from "../../components/rider/FailureReasonSelect.jsx";
 import { DetailList, Notice } from "../../components/portal.jsx";
-import { btnGhost, btnPrimary, labelCls, panel, textareaCls } from "../../components/styles.js";
+import { btnGhost, btnPrimary, inputCls, labelCls, panel, textareaCls } from "../../components/styles.js";
 import {
   scanUnifiedQr,
   findParcel,
@@ -34,6 +34,13 @@ import { formatDate, formatDay } from "../../utils/format.js";
 import { toast } from "../../store/toast.js";
 import Icon from "../../components/Icon.jsx";
 
+const RIDER_SCAN_STEPS = [
+  ["qr-code", "Scan the Parcel QR Code", "Point your camera at the QR code on the parcel waybill, or type the transaction number manually to look it up."],
+  ["circle-check", "Confirm Clearance & Assignment", "Only parcels verified by the Hub Coordinator and assigned to you can be accepted into your active delivery queue."],
+  ["truck", "Record Delivery Outcome", "Select Delivered (with proof of delivery photo) or Failed Delivery (with failure reason, evidence photo, and required notes)."],
+  ["undo-2", "Reschedule & Return to Hub", "Unavailable recipients auto-reschedule up to 2 attempts. Immediate return reasons or reaching 2 attempts mark the parcel for Return to Hub."],
+];
+
 const same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
 
 export default function RiderScan() {
@@ -44,6 +51,7 @@ export default function RiderScan() {
   const [outcome, setOutcome] = useState("");
   const [looking, setLooking] = useState(false);
   const [error, setError] = useState("");
+  const [instructionsOpen, setInstructionsOpen] = useState(false);
 
   // Modals for Rider Actions ("delivered" | "failed")
   const [actionModal, setActionModal] = useState(null);
@@ -347,26 +355,45 @@ export default function RiderScan() {
       </Topbar>
 
       {!parcel && (
-        <section className={`${panel} mb-6 p-6 sm:p-7 max-[600px]:p-4`}>
-          {expect && (
-            <div className="mx-auto mb-5 max-w-[520px]">
-              <Notice tone="info" icon="qr-code">
-                Scanning for assigned parcel <strong>{expect}</strong>.{" "}
-                <button onClick={reset} className="font-bold underline">
-                  Scan any parcel instead
-                </button>
-              </Notice>
+        <section className={`${panel} mb-6 overflow-hidden`}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f3e4da] bg-[#fff5ee] px-6 py-3.5 dark:border-night-line dark:bg-night-head max-[600px]:px-4">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-brand text-[12px] text-white">
+                <Icon name="qr-code" />
+              </span>
+              <h2 className="text-[15.5px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
+                Scan Parcel QR
+              </h2>
             </div>
-          )}
-          <ScanPanel onValue={lookup} busy={looking} autoStart={autoStart} />
-          {looking && <p className="mt-4 text-center text-[14px] text-[#999]">Looking up parcel…</p>}
-          {error && (
-            <div className="mx-auto mt-4 max-w-[520px]">
-              <Notice tone="error" icon="circle-alert" role="alert">
-                {error}
-              </Notice>
-            </div>
-          )}
+            <button
+              type="button"
+              onClick={() => setInstructionsOpen(true)}
+              className={`${btnGhost} !border-[#f1d5c4] !bg-[#fffaf7] !px-3 !py-1.5 !text-[12.5px] !text-brand shadow-xs hover:!border-brand hover:!bg-[#fff2ea] dark:!border-night-line dark:!bg-night-head dark:!text-[#ffb58a]`}
+            >
+              <Icon name="circle-help" className="text-brand" /> Instructions
+            </button>
+          </div>
+          <div className="p-6 sm:p-7 max-[600px]:p-4">
+            {expect && (
+              <div className="mx-auto mb-5 max-w-[520px]">
+                <Notice tone="info" icon="qr-code">
+                  Scanning for assigned parcel <strong>{expect}</strong>.{" "}
+                  <button onClick={reset} className="font-bold underline">
+                    Scan any parcel instead
+                  </button>
+                </Notice>
+              </div>
+            )}
+            <ScanPanel onValue={lookup} busy={looking} autoStart={autoStart} />
+            {looking && <p className="mt-4 text-center text-[14px] text-[#999]">Looking up parcel…</p>}
+            {error && (
+              <div className="mx-auto mt-4 max-w-[520px]">
+                <Notice tone="error" icon="circle-alert" role="alert">
+                  {error}
+                </Notice>
+              </div>
+            )}
+          </div>
         </section>
       )}
 
@@ -765,6 +792,57 @@ export default function RiderScan() {
       </Modal>
 
       <RecentScans scans={scans} limit={8} />
+
+      {/* Instructions Modal */}
+      <Modal
+        open={instructionsOpen}
+        onClose={() => setInstructionsOpen(false)}
+        z="z-[3600]"
+        className="max-h-[85vh] w-full max-w-lg overflow-y-auto p-6 max-[600px]:p-5 dark:bg-night-panel"
+      >
+        <div className="mb-4 flex items-center justify-between gap-3 border-b border-[#eee] pb-3 dark:border-night-line">
+          <h2 className="text-[16px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
+            <Icon name="circle-help" className="mr-2 text-brand" />
+            How QR delivery scanning works
+          </h2>
+          <button
+            type="button"
+            onClick={() => setInstructionsOpen(false)}
+            aria-label="Close instructions"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#777] transition hover:bg-[#f5f5f5] hover:text-[#222] dark:text-[#b8b0a8] dark:hover:bg-night-head dark:hover:text-white"
+          >
+            <Icon name="x" className="text-base" />
+          </button>
+        </div>
+
+        <ol className="space-y-4">
+          {RIDER_SCAN_STEPS.map(([icon, title, desc], i) => (
+            <li key={title} className="flex items-start gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#fff5ee] text-brand dark:bg-brand/15">
+                <Icon name={icon} className="text-[15px]" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
+                  {i + 1}. {title}
+                </p>
+                <p className="mt-0.5 text-[12.5px] leading-relaxed text-[#64748b] dark:text-[#b8b0a8]">
+                  {desc}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <div className="mt-5 flex justify-end border-t border-[#eee] pt-4 dark:border-night-line">
+          <button
+            type="button"
+            onClick={() => setInstructionsOpen(false)}
+            className={btnPrimary}
+          >
+            Got it
+          </button>
+        </div>
+      </Modal>
     </>
   );
 }

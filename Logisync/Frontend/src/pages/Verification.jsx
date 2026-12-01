@@ -101,6 +101,13 @@ function DiscreetStatusBadge({ discreteItem, discreetStatus }) {
   );
 }
 
+const VERIFICATION_STEPS = [
+  ["package", "Review Parcel & Category Details", "Select a parcel from the queue or scan its QR code to inspect the seller's declared contents, shop category, and recipient info."],
+  ["video", "Inspect Packing Video Proof", "Watch the submitted packing video carefully. For Discreet parcels, verify external packaging and sealing only — product exposure is not required."],
+  ["circle-check", "Make a Verification Decision", "Approve (Verify) to clear the parcel for rider custody, Request Re-upload if the video is unclear, or Reject (permanent — rejected parcels cannot proceed to delivery)."],
+  ["qr-code", "Scan Physical QR for Return to Hub", "For returned parcels awaiting arrival at the hub, physically scan the parcel's QR code with your camera to confirm Return to Hub receipt."],
+];
+
 export default function Verification() {
   const [params] = useSearchParams();
   const urlStatus = params.get("status");
@@ -114,6 +121,7 @@ export default function Verification() {
   const [looking, setLooking] = useState(false);
   const [lookupError, setLookupError] = useState("");
   const [rthModalParcel, setRthModalParcel] = useState(null);
+  const [instructionsOpen, setInstructionsOpen] = useState(false);
 
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState(null);
@@ -423,7 +431,26 @@ export default function Verification() {
         </button>
       </StatGrid>
 
-      <section className={`${panel} p-6 max-[600px]:p-4`}>
+      <section className={`${panel} overflow-hidden`}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f3e4da] bg-[#fff5ee] px-6 py-3.5 dark:border-night-line dark:bg-night-head max-[600px]:px-4">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-brand text-[12px] text-white">
+              <Icon name="circle-check" />
+            </span>
+            <h2 className="text-[15.5px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
+              Verification Queue
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInstructionsOpen(true)}
+            className={`${btnGhost} !border-[#f1d5c4] !bg-[#fffaf7] !px-3 !py-1.5 !text-[12.5px] !text-brand shadow-xs hover:!border-brand hover:!bg-[#fff2ea] dark:!border-night-line dark:!bg-night-head dark:!text-[#ffb58a]`}
+          >
+            <Icon name="circle-help" className="text-brand" /> Instructions
+          </button>
+        </div>
+
+        <div className="p-6 max-[600px]:p-4">
         <SearchFilterBar
           className="mb-4"
           hasActiveFilters={Boolean(search.trim() || filter !== "ALL")}
@@ -573,6 +600,7 @@ export default function Verification() {
         )}
 
         <Pagination page={page} pageSize={PAGE_SIZE} total={rows.length} onPage={setPage} />
+        </div>
       </section>
 
       {/* WORKSPACE */}
@@ -830,6 +858,57 @@ export default function Verification() {
           }}
         />
       )}
+
+      {/* Instructions Modal */}
+      <Modal
+        open={instructionsOpen}
+        onClose={() => setInstructionsOpen(false)}
+        z="z-[3600]"
+        className="max-h-[85vh] w-full max-w-lg overflow-y-auto p-6 max-[600px]:p-5 dark:bg-night-panel"
+      >
+        <div className="mb-4 flex items-center justify-between gap-3 border-b border-[#eee] pb-3 dark:border-night-line">
+          <h2 className="text-[16px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
+            <Icon name="circle-help" className="mr-2 text-brand" />
+            How parcel verification works
+          </h2>
+          <button
+            type="button"
+            onClick={() => setInstructionsOpen(false)}
+            aria-label="Close instructions"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#777] transition hover:bg-[#f5f5f5] hover:text-[#222] dark:text-[#b8b0a8] dark:hover:bg-night-head dark:hover:text-white"
+          >
+            <Icon name="x" className="text-base" />
+          </button>
+        </div>
+
+        <ol className="space-y-4">
+          {VERIFICATION_STEPS.map(([icon, title, desc], i) => (
+            <li key={title} className="flex items-start gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#fff5ee] text-brand dark:bg-brand/15">
+                <Icon name={icon} className="text-[15px]" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
+                  {i + 1}. {title}
+                </p>
+                <p className="mt-0.5 text-[12.5px] leading-relaxed text-[#64748b] dark:text-[#b8b0a8]">
+                  {desc}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <div className="mt-5 flex justify-end border-t border-[#eee] pt-4 dark:border-night-line">
+          <button
+            type="button"
+            onClick={() => setInstructionsOpen(false)}
+            className={btnPrimary}
+          >
+            Got it
+          </button>
+        </div>
+      </Modal>
     </>
   );
 }

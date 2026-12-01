@@ -61,7 +61,7 @@ export default function PortalHeroBanner({ role = "coordinator", pipeline = [], 
             </div>
 
             <h1 className="text-[22px] max-[600px]:text-[18px] font-extrabold tracking-tight text-[#1e293b] dark:text-[#f1eeeb]">
-              Welcome back, {name}
+              Welcome, {name}
             </h1>
             <p className="mt-1 text-[13.5px] leading-relaxed text-[#64748b] dark:text-[#b8b0a8]">
               {cfg.subtitle}

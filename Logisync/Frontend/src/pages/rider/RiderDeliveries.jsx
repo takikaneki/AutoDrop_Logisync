@@ -1064,20 +1064,24 @@ export default function RiderDeliveries() {
         )}
       </SearchFilterBar>
 
-      <section className={stage === STAGE.TO_DELIVER && list.length === 0 && !isInitialSyncLoading ? `${panel} p-6` : ""}>
-        {isInitialSyncLoading ? (
-          <ParcelCardListSkeleton count={4} label="Loading deliveries" />
-        ) : isOfflineEmpty ? (
-          <OfflineState
-            title="Deliveries unavailable offline"
-            text="Reconnect to sync your assigned deliveries."
-            onRetry={() => syncRiderDeliveriesWithServer()}
-          />
-        ) : (
-          body
-        )}
+      <section className={`${panel} flex flex-col p-6 max-[600px]:p-4 min-[821px]:min-h-[calc(100dvh-340px)]`}>
+        <div className={list.length === 0 || isInitialSyncLoading || isOfflineEmpty ? "flex flex-1 flex-col justify-center" : "flex-1"}>
+          {isInitialSyncLoading ? (
+            <ParcelCardListSkeleton count={4} label="Loading deliveries" />
+          ) : isOfflineEmpty ? (
+            <OfflineState
+              title="Deliveries unavailable offline"
+              text="Reconnect to sync your assigned deliveries."
+              onRetry={() => syncRiderDeliveriesWithServer()}
+            />
+          ) : (
+            body
+          )}
+        </div>
         {!isInitialSyncLoading && !isOfflineEmpty && (
-          <Pagination page={page} pageSize={PAGE_SIZE} total={list.length} onPage={setPage} />
+          <div className="mt-auto pt-2">
+            <Pagination page={page} pageSize={PAGE_SIZE} total={list.length} onPage={setPage} />
+          </div>
         )}
       </section>
 

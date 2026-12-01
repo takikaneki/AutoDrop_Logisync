@@ -52,17 +52,29 @@ export default function QrScanner({
     try {
       const scanner = new Html5Qrcode(regionId);
       scannerRef.current = scanner;
-      await scanner.start(
-        { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 240, height: 240 } },
-        (text) => {
-          stop();
-          onScanRef.current?.(text);
-        },
-        () => {
-          /* walang QR sa frame, normal lang */
+      const qrConfig = { fps: 10, qrbox: { width: 240, height: 240 } };
+      const onSuccess = (text) => {
+        stop();
+        onScanRef.current?.(text);
+      };
+      const onFailure = () => {
+        /* walang QR sa frame, normal lang */
+      };
+
+      try {
+        await scanner.start({ facingMode: "environment" }, qrConfig, onSuccess, onFailure);
+      } catch (envErr) {
+        // Desktop webcams often lack facingMode: "environment"; fall back to first available camera
+        if (/permission|denied|NotAllowed/i.test(String(envErr?.message || envErr || ""))) {
+          throw envErr;
         }
-      );
+        const cameras = await Html5Qrcode.getCameras().catch(() => []);
+        if (cameras && cameras.length > 0) {
+          await scanner.start(cameras[0].id, qrConfig, onSuccess, onFailure);
+        } else {
+          await scanner.start({ facingMode: "user" }, qrConfig, onSuccess, onFailure);
+        }
+      }
       setRunning(true);
     } catch (e) {
       scannerRef.current = null;
