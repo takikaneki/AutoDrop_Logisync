@@ -30,73 +30,48 @@ const MOBILE_SLIDES = [
   },
 ];
 
-const MINI_WORKFLOW = [
-  { icon: "box", label: "Book" },
-  { icon: "video", label: "Video" },
-  { icon: "shield-check", label: "Verify" },
-  { icon: "truck", label: "Deliver" },
-];
-
-const ROLE_CARDS = [
-  {
-    role: "Seller",
-    icon: "store",
-    badgeBg: "bg-[#fff1ec] text-[#ee4d2d]",
-    desc: "Book parcels & upload packing video proof.",
-  },
-  {
-    role: "Coordinator",
-    icon: "clipboard-check",
-    badgeBg: "bg-slate-100 text-slate-800",
-    desc: "Verify videos, clear dispatch & monitor rates.",
-  },
-  {
-    role: "SPX Rider",
-    icon: "scan-line",
-    badgeBg: "bg-emerald-50 text-emerald-600",
-    desc: "Scan QR waybills & submit doorstep proof.",
-  },
-];
-
-const EXPANDED_DRAWER_MAX_PX = 324;
-const DRAG_DISTANCE_PX = 200;
+const MAX_DRAG_LIFT_PX = 148;
+const SIGN_IN_TRIGGER_PX = 68;
 
 /**
  * Non-scrollable (100dvh) native-app-style mobile landing screen for LogiSync × SPX Express.
- * Features a single bottom Help button and an interactive draggable bottom sheet
- * revealing the 4-step workflow and portal roles without scrolling the page.
+ * Single Help CTA in the bottom sheet; dragging/swiping the white sheet upward
+ * smoothly transitions directly into the existing Sign In screen.
  * Desktop landing (>= 821px) and Login logic remain untouched.
  */
 export default function MobileAppLanding({ visible, onSignIn, onContact }) {
   const [slideIdx, setSlideIdx] = useState(0);
-  const [expanded, setExpanded] = useState(false);
-  const [dragProgress, setDragProgress] = useState(null); // 0..1 while actively dragging, null when snapped
+  const [dragLiftPx, setDragLiftPx] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [launching, setLaunching] = useState(false);
 
   const gestureRef = useRef({
     active: false,
     axis: null, // 'x' | 'y' | null
     startX: 0,
     startY: 0,
-    startProgress: 0,
-    lastProgress: 0,
+    lastLift: 0,
     captured: false,
   });
-  const suppressClickRef = useRef(false);
 
-  // Pause auto-rotating slides while the user is exploring the expanded sheet
   useEffect(() => {
-    if (!visible || expanded) return;
+    if (!visible || launching) return;
     const timer = setInterval(() => {
       setSlideIdx((prev) => (prev + 1) % MOBILE_SLIDES.length);
     }, 4500);
     return () => clearInterval(timer);
-  }, [visible, expanded]);
+  }, [visible, launching]);
 
   const active = MOBILE_SLIDES[slideIdx] || MOBILE_SLIDES[0];
-  const progress = dragProgress !== null ? dragProgress : expanded ? 1 : 0;
-  const isDragging = dragProgress !== null;
 
-  // Horizontal swipe handler on the top hero stage (changes feature highlight slides)
+  const triggerSwipeSignIn = () => {
+    if (launching) return;
+    setLaunching(true);
+    setDragLiftPx(MAX_DRAG_LIFT_PX);
+    onSignIn?.();
+  };
+
+  // Horizontal swipe on hero changes highlight slide
   const heroTouchX = useRef(null);
   const handleHeroTouchStart = (e) => {
     heroTouchX.current = e.touches?.[0]?.clientX ?? null;
@@ -112,24 +87,25 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
     );
   };
 
-  // Unified touch + mouse pointer drag handlers for the bottom sheet
-  const beginSheetDrag = (clientX, clientY) => {
-    const startP = expanded ? 1 : 0;
-    suppressClickRef.current = false;
+  // Sheet gesture: drag UP to launch Sign In directly; swipe LEFT/RIGHT to change slides
+  const handleSheetPointerDown = (e) => {
+    if (launching) return;
+    if (e.target.closest("button[data-no-drag]")) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+
     gestureRef.current = {
       active: true,
       axis: null,
-      startX: clientX,
-      startY: clientY,
-      startProgress: startP,
-      lastProgress: startP,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastLift: 0,
       captured: false,
     };
   };
 
-  const moveSheetDrag = (e) => {
+  const handleSheetPointerMove = (e) => {
     const g = gestureRef.current;
-    if (!g.active) return;
+    if (!g.active || launching) return;
 
     const dx = e.clientX - g.startX;
     const dy = e.clientY - g.startY;
@@ -142,21 +118,23 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
           e.currentTarget.setPointerCapture(e.pointerId);
           g.captured = true;
         } catch {}
+        setIsDragging(true);
       }
     }
 
     if (g.axis === "y") {
-      suppressClickRef.current = true;
-      const next = Math.max(0, Math.min(1, g.startProgress + -dy / DRAG_DISTANCE_PX));
-      g.lastProgress = next;
-      setDragProgress(next);
+      // Smooth upward follow with gentle resistance if pulled slightly down
+      const lift = dy < 0 ? Math.min(MAX_DRAG_LIFT_PX, -dy * 0.92) : Math.max(-14, -dy * 0.18);
+      g.lastLift = lift;
+      setDragLiftPx(lift);
     }
   };
 
-  const endSheetDrag = (e) => {
+  const handleSheetPointerUp = (e) => {
     const g = gestureRef.current;
     if (!g.active) return;
     g.active = false;
+    setIsDragging(false);
 
     if (g.captured) {
       try {
@@ -172,47 +150,19 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
           dx < 0 ? (prev + 1) % MOBILE_SLIDES.length : (prev - 1 + MOBILE_SLIDES.length) % MOBILE_SLIDES.length
         );
       }
-      setDragProgress(null);
+      setDragLiftPx(0);
       return;
     }
 
-    if (g.axis === "y") {
-      const deltaProgress = g.lastProgress - g.startProgress;
-      if (g.startProgress === 0) {
-        setExpanded(deltaProgress > 0.22 || g.lastProgress > 0.45);
-      } else {
-        setExpanded(!(deltaProgress < -0.22 || g.lastProgress < 0.55));
-      }
-      setDragProgress(null);
+    if (g.axis === "y" && g.lastLift >= SIGN_IN_TRIGGER_PX) {
+      triggerSwipeSignIn();
       return;
     }
 
-    setDragProgress(null);
+    setDragLiftPx(0);
   };
 
-  const handleSheetPointerDown = (e) => {
-    // Do not hijack clicks on interactive buttons inside the sheet
-    if (e.target.closest("button[data-no-drag]")) return;
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    beginSheetDrag(e.clientX, e.clientY);
-  };
-
-  const handleSheetPointerMove = (e) => {
-    moveSheetDrag(e);
-  };
-
-  const handleSheetPointerUp = (e) => {
-    endSheetDrag(e);
-  };
-
-  const toggleExpanded = () => {
-    if (suppressClickRef.current) {
-      suppressClickRef.current = false;
-      return;
-    }
-    setDragProgress(null);
-    setExpanded((prev) => !prev);
-  };
+  const liftProgress = Math.max(0, Math.min(1, dragLiftPx / MAX_DRAG_LIFT_PX));
 
   return (
     <div
@@ -224,22 +174,21 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
       <div
         onTouchStart={handleHeroTouchStart}
         onTouchEnd={handleHeroTouchEnd}
-        onClick={expanded ? () => setExpanded(false) : undefined}
-        className="relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden bg-gradient-to-b from-[#f1481e] via-[#ee461c] to-[#db3b16] px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-[338px]"
+        className="relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden bg-gradient-to-b from-[#f1481e] via-[#ee461c] to-[#db3b16] px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-5"
       >
         {/* Packsy-inspired subtle concentric radar rings */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 bottom-[310px] flex items-center justify-center overflow-hidden"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
         >
-          <div className="h-[225px] w-[225px] rounded-full border border-white/[0.14]" />
-          <div className="absolute h-[325px] w-[325px] rounded-full border border-white/[0.10]" />
-          <div className="absolute h-[435px] w-[435px] rounded-full border border-white/[0.07]" />
-          <div className="absolute h-[555px] w-[555px] rounded-full border border-white/[0.04]" />
-          <div className="absolute h-[270px] w-[270px] rounded-full bg-amber-300/15 blur-3xl" />
+          <div className="h-[230px] w-[230px] rounded-full border border-white/[0.14]" />
+          <div className="absolute h-[330px] w-[330px] rounded-full border border-white/[0.10]" />
+          <div className="absolute h-[440px] w-[440px] rounded-full border border-white/[0.07]" />
+          <div className="absolute h-[560px] w-[560px] rounded-full border border-white/[0.04]" />
+          <div className="absolute h-[280px] w-[280px] rounded-full bg-amber-300/15 blur-3xl" />
         </div>
 
-        {/* Clean Centered Brand Header (single Help CTA stays in bottom sheet) */}
+        {/* Clean Centered Brand Header (single Help button kept at the bottom) */}
         <header className="relative z-10 flex items-center justify-center pt-1.5">
           <div className="flex items-center gap-2.5">
             <img
@@ -264,19 +213,19 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
         <div
           className="relative z-10 flex min-h-0 flex-1 items-center justify-center py-2"
           style={{
-            transform: `scale(${1 - progress * 0.06}) translateY(${-progress * 10}px)`,
-            opacity: 1 - progress * 0.35,
+            transform: `scale(${1 - liftProgress * 0.06}) translateY(${-liftProgress * 12}px)`,
+            opacity: 1 - liftProgress * 0.45,
             transition: isDragging
               ? "none"
-              : "transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease",
+              : "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease",
           }}
         >
-          <div className="relative flex h-full max-h-[280px] w-full max-w-[300px] items-center justify-center">
+          <div className="relative flex h-full max-h-[290px] w-full max-w-[300px] items-center justify-center">
             <img
               src={spxMobileHero}
               alt="SPX Express verified courier delivery"
               draggable={false}
-              className="h-full max-h-[264px] w-auto max-w-full object-contain drop-shadow-[0_18px_28px_rgba(120,24,6,0.28)]"
+              className="h-full max-h-[270px] w-auto max-w-full object-contain drop-shadow-[0_18px_28px_rgba(120,24,6,0.28)]"
               style={{
                 WebkitMaskImage:
                   "radial-gradient(closest-side, rgba(0,0,0,1) 74%, rgba(0,0,0,0) 100%)",
@@ -286,7 +235,7 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
             />
 
             {/* Top-left floating pill chip */}
-            <div className="pointer-events-none absolute top-1 left-0 flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[10.5px] font-extrabold text-slate-800 shadow-lg shadow-orange-950/15 backdrop-blur-sm transition-all duration-300">
+            <div className="pointer-events-none absolute top-2 left-0 flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[10.5px] font-extrabold text-slate-800 shadow-lg shadow-orange-950/15 backdrop-blur-sm transition-all duration-300">
               <span
                 className={`flex h-4 w-4 items-center justify-center rounded-full ${
                   active.badgeLeft.tone === "emerald"
@@ -300,7 +249,7 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
             </div>
 
             {/* Bottom-right floating pill chip */}
-            <div className="pointer-events-none absolute right-0 bottom-1 flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[10.5px] font-extrabold text-slate-800 shadow-lg shadow-orange-950/15 backdrop-blur-sm transition-all duration-300">
+            <div className="pointer-events-none absolute right-0 bottom-2 flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[10.5px] font-extrabold text-slate-800 shadow-lg shadow-orange-950/15 backdrop-blur-sm transition-all duration-300">
               <span
                 className={`flex h-4 w-4 items-center justify-center rounded-full ${
                   active.badgeRight.tone === "emerald"
@@ -314,185 +263,74 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
             </div>
           </div>
         </div>
-
-        {/* Dim scrim when bottom sheet is dragged/expanded (tap anywhere on hero to collapse) */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-20 bg-slate-950"
-          style={{
-            opacity: progress * 0.24,
-            transition: isDragging ? "none" : "opacity 320ms ease",
-          }}
-        />
       </div>
 
-      {/* INTERACTIVE DRAGGABLE CURVED WHITE BOTTOM SHEET */}
+      {/* BOTTOM CURVED WHITE ACTION SHEET (Swipe/drag up to Sign In directly — no text hint) */}
       <section
         aria-label="Welcome to LogiSync"
         onPointerDown={handleSheetPointerDown}
         onPointerMove={handleSheetPointerMove}
         onPointerUp={handleSheetPointerUp}
         onPointerCancel={handleSheetPointerUp}
-        className="absolute inset-x-0 bottom-0 z-30 flex max-h-[88dvh] flex-col rounded-t-[32px] bg-white px-6 pt-2.5 pb-[max(1.15rem,env(safe-area-inset-bottom))] shadow-[0_-16px_42px_rgba(124,25,6,0.26)] touch-none"
+        className="relative z-20 -mt-5 -mb-[160px] shrink-0 rounded-t-[32px] bg-white px-6 pt-3.5 pb-[calc(max(1.25rem,env(safe-area-inset-bottom))+160px)] shadow-[0_-14px_36px_rgba(124,25,6,0.22)] touch-none"
+        style={{
+          transform: `translateY(${-dragLiftPx}px)`,
+          transition: isDragging
+            ? "none"
+            : "transform 340ms cubic-bezier(0.22, 1, 0.36, 1)",
+        }}
       >
-        {/* Interactive Drag Handle + Subtle Hint (works with both drag and tap) */}
-        <button
-          type="button"
-          onClick={toggleExpanded}
-          aria-expanded={expanded}
-          aria-label={expanded ? "Collapse hub overview" : "Expand hub overview"}
-          className="group mx-auto mb-2.5 flex flex-col items-center gap-1 rounded-xl px-5 py-1 focus:outline-none"
-        >
-          <span
-            className={`block h-1.5 w-11 rounded-full transition-colors duration-200 ${
-              expanded ? "bg-[#ee4d2d]/70" : "bg-slate-300 group-hover:bg-slate-400"
-            }`}
-          />
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold tracking-wide text-slate-400">
-            <Icon
-              name={expanded ? "chevron-down" : "chevron-up"}
-              className="text-[10px] text-[#ee4d2d]"
-            />
-            <span>{expanded ? "Drag down to close" : "Drag up for hub info"}</span>
-          </span>
-        </button>
-
-        {/* Dynamic Onboarding Copy (Always visible cleanly at top of sheet) */}
-        <div className="shrink-0 text-center">
-          <h1
-            className="font-black leading-[1.12] tracking-tight text-slate-900"
-            style={{
-              fontSize: `${26 - progress * 4}px`,
-              transition: isDragging ? "none" : "font-size 300ms ease",
-            }}
-          >
-            {progress > 0.65 ? (
-              <span>
-                How <span className="text-[#ee4d2d]">LogiSync</span> Works
-              </span>
-            ) : (
-              <>
-                <span className="block">{active.headlineTop}</span>
-                <span className="text-[#ee4d2d]">{active.headlineAccent}</span>
-              </>
-            )}
-          </h1>
-
-          {/* Collapsed subtitle + slide dots (gracefully fold away as expanded drawer opens) */}
-          <div
-            className="overflow-hidden"
-            style={{
-              maxHeight: `${Math.round((1 - progress) * 78)}px`,
-              opacity: Math.max(0, 1 - progress * 1.6),
-              transition: isDragging
-                ? "none"
-                : "max-height 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease",
-            }}
-          >
-            <p className="mx-auto mt-2 max-w-[310px] min-h-[38px] text-[13px] font-medium leading-[1.42] text-slate-500">
-              {active.subtitle}
-            </p>
-
-            <div
-              className="mt-3 mb-1 flex items-center justify-center gap-1.5"
-              role="tablist"
-              aria-label="Feature highlights"
-            >
-              {MOBILE_SLIDES.map((s, idx) => {
-                const isCurrent = idx === slideIdx;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    data-no-drag="true"
-                    role="tab"
-                    aria-selected={isCurrent}
-                    aria-label={`Highlight ${idx + 1}`}
-                    onClick={() => setSlideIdx(idx)}
-                    className={`h-1.5 rounded-full transition-all duration-300 ${
-                      isCurrent ? "w-6 bg-[#ee4d2d]" : "w-1.5 bg-slate-200 hover:bg-slate-300"
-                    }`}
-                  />
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* EXPANDABLE HUB & WORKFLOW DRAWER (Driven smoothly by drag progress 0..1) */}
+        {/* Minimalist pill handle (no text label) */}
         <div
-          aria-hidden={!expanded && !isDragging}
-          className="overflow-hidden"
-          style={{
-            maxHeight: `${Math.round(progress * EXPANDED_DRAWER_MAX_PX)}px`,
-            opacity: Math.max(0, (progress - 0.12) / 0.88),
-            transition: isDragging
-              ? "none"
-              : "max-height 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease",
-          }}
-        >
-          <div className="pt-3 pb-2 space-y-2.5">
-            {/* Compact 4-Step SPX Chain of Custody */}
-            <div className="rounded-2xl border border-orange-100/90 bg-[#fff8f5] px-3 py-2.5">
-              <div className="grid grid-cols-4 gap-1 text-center">
-                {MINI_WORKFLOW.map((step, idx) => (
-                  <div key={step.label} className="relative flex flex-col items-center">
-                    {idx < MINI_WORKFLOW.length - 1 && (
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute top-3.5 left-[64%] h-[2px] w-[72%] bg-orange-200"
-                      />
-                    )}
-                    <span className="relative z-10 flex h-7 w-7 items-center justify-center rounded-full bg-[#ee4d2d] text-[11px] text-white shadow-sm">
-                      <Icon name={step.icon} />
-                    </span>
-                    <span className="mt-1 text-[10.5px] font-extrabold text-slate-700">
-                      {step.label}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+          aria-hidden="true"
+          className={`mx-auto mb-4 h-1 w-10 rounded-full transition-colors duration-200 ${
+            dragLiftPx > 12 ? "bg-[#ee4d2d]/60" : "bg-slate-200"
+          }`}
+        />
 
-            {/* 3 Connected Portal Roles */}
-            <div className="space-y-1.5">
-              {ROLE_CARDS.map((item) => (
-                <div
-                  key={item.role}
-                  className="flex items-center gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/80 px-3 py-2"
-                >
-                  <span
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[13px] ${item.badgeBg}`}
-                  >
-                    <Icon name={item.icon} />
-                  </span>
-                  <div className="min-w-0 leading-tight">
-                    <div className="text-[12px] font-extrabold text-slate-900">{item.role}</div>
-                    <div className="mt-0.5 text-[11px] font-medium text-slate-500 line-clamp-1">
-                      {item.desc}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Hub Location & Hours Strip */}
-            <div className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-100/80 px-3 py-1.5 text-[10.5px] font-bold text-slate-600">
-              <Icon name="map-pin" className="text-[11px] text-[#ee4d2d]" />
-              <span>Trece Martires Hub, Cavite</span>
-              <span className="text-slate-300">•</span>
-              <span>Mon–Sat, 8AM–6PM</span>
-            </div>
-          </div>
+        {/* Dynamic Onboarding Copy */}
+        <div className="text-center">
+          <h1 className="text-[26px] font-black leading-[1.12] tracking-tight text-slate-900">
+            <span className="block">{active.headlineTop}</span>
+            <span className="text-[#ee4d2d]">{active.headlineAccent}</span>
+          </h1>
+          <p className="mx-auto mt-2.5 max-w-[310px] min-h-[40px] text-[13px] font-medium leading-[1.45] text-slate-500">
+            {active.subtitle}
+          </p>
         </div>
 
-        {/* Thumb-Zone Anchored CTA Stack (Always reachable — single Help CTA kept here) */}
-        <div className="mt-3 shrink-0 space-y-2.5">
+        {/* Interactive Slide Dots */}
+        <div
+          className="mt-3.5 mb-5 flex items-center justify-center gap-1.5"
+          role="tablist"
+          aria-label="Feature highlights"
+        >
+          {MOBILE_SLIDES.map((s, idx) => {
+            const isCurrent = idx === slideIdx;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                data-no-drag="true"
+                role="tab"
+                aria-selected={isCurrent}
+                aria-label={`Highlight ${idx + 1}`}
+                onClick={() => setSlideIdx(idx)}
+                className={`h-1.5 rounded-full transition-all duration-300 ${
+                  isCurrent ? "w-6 bg-[#ee4d2d]" : "w-1.5 bg-slate-200 hover:bg-slate-300"
+                }`}
+              />
+            );
+          })}
+        </div>
+
+        {/* Thumb-Zone CTA Stack (single Help CTA) */}
+        <div className="space-y-2.5">
           <button
             type="button"
             data-no-drag="true"
             onClick={onSignIn}
-            className="flex h-[50px] w-full items-center justify-center gap-2 rounded-full bg-[#ee4d2d] px-6 text-[15px] font-extrabold text-white shadow-[0_10px_24px_rgba(238,77,45,0.34)] transition active:scale-[0.985] hover:bg-[#d94122]"
+            className="flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#ee4d2d] px-6 text-[15.5px] font-extrabold text-white shadow-[0_10px_24px_rgba(238,77,45,0.34)] transition active:scale-[0.985] hover:bg-[#d94122]"
           >
             <span>Sign In</span>
             <Icon name="arrow-right" className="text-[14px]" />
@@ -502,7 +340,7 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
             type="button"
             data-no-drag="true"
             onClick={onContact}
-            className="flex h-[44px] w-full items-center justify-center gap-2 rounded-full border border-orange-100 bg-[#fff4ef] px-6 text-[13.5px] font-bold text-[#d9482b] transition active:scale-[0.985] hover:bg-[#ffe8de]"
+            className="flex h-[46px] w-full items-center justify-center gap-2 rounded-full border border-orange-100 bg-[#fff4ef] px-6 text-[13.5px] font-bold text-[#d9482b] transition active:scale-[0.985] hover:bg-[#ffe8de]"
           >
             <Icon name="headset" className="text-[13px]" />
             <span>Need Help? Contact Hub</span>
@@ -510,7 +348,7 @@ export default function MobileAppLanding({ visible, onSignIn, onContact }) {
         </div>
 
         {/* Subtle SPX Express Footer Attribution */}
-        <div className="mt-3.5 shrink-0 flex items-center justify-center gap-1.5 text-[10.5px] font-semibold text-slate-400">
+        <div className="mt-4 flex items-center justify-center gap-1.5 text-[10.5px] font-semibold text-slate-400">
           <span>Developed for</span>
           <img
             src={SPX_LOGO_DATA_URL}
