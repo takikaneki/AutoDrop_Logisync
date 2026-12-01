@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import StatusBadge from "../StatusBadge.jsx";
 import CoordinatorRthModal from "./CoordinatorRthModal.jsx";
-import { EmptyState, TableSkeleton } from "../ui.jsx";
+import QrScanner from "../qr/QrScanner.jsx";
+import { EmptyState, Modal, TableSkeleton } from "../ui.jsx";
 import {
   CachedDataNotice,
   LoadErrorState,
@@ -10,12 +10,23 @@ import {
   ParcelCardListSkeleton,
 } from "../Skeletons.jsx";
 import { btnGhost, btnPrimary, panel } from "../styles.js";
-import { fetchCoordinatorRth } from "../../services/parcelService.js";
+import {
+  fetchCoordinatorRth,
+  verifyCoordinatorRthQrScan,
+} from "../../services/parcelService.js";
 import { useNetworkResource } from "../../hooks/useNetworkResource.js";
 import { formatDate } from "../../utils/format.js";
 import Icon from "../Icon.jsx";
 
 const EMPTY_RTH = { pending: [], confirmed: [], counts: { pending: 0, confirmed: 0, total: 0 } };
+
+function getPendingParcelLabel(p) {
+  if (p?.display_label) return p.display_label;
+  const shopOrSeller = String(
+    p?.shop_name || p?.seller_name || p?.seller || "Seller"
+  ).trim() || "Seller";
+  return `${shopOrSeller}'s Parcel`;
+}
 
 export default function CoordinatorRthSection() {
   const {
@@ -47,9 +58,48 @@ export default function CoordinatorRthSection() {
     { initialData: EMPTY_RTH }
   );
   const [tab, setTab] = useState("pending"); // "pending" | "confirmed"
-  const [selectedParcel, setSelectedParcel] = useState(null);
+  const [selectedContext, setSelectedContext] = useState(null); // { parcel, scanProofToken, scannedAt }
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [verifyingScan, setVerifyingScan] = useState(false);
+  const [scanError, setScanError] = useState("");
 
   const list = tab === "pending" ? data.pending : data.confirmed;
+
+  const openScanner = () => {
+    setScanError("");
+    setScannerOpen(true);
+  };
+
+  const handlePhysicalQrScan = async (rawCode) => {
+    if (verifyingScan) return;
+    const code = String(rawCode || "").trim();
+    if (!code) return;
+    setVerifyingScan(true);
+    setScanError("");
+    try {
+      const res = await verifyCoordinatorRthQrScan(code);
+      if (res?.success && res?.scan_proof_token && res?.parcel) {
+        setScannerOpen(false);
+        setSelectedContext({
+          parcel: res.parcel,
+          scanProofToken: res.scan_proof_token,
+          scannedAt: res.scanned_at,
+        });
+      } else {
+        setScanError(
+          res?.message ||
+            "Scanned QR code does not match any Pending Arrival Return to Hub parcel."
+        );
+      }
+    } catch (err) {
+      setScanError(
+        err?.message ||
+          "Scanned QR code is invalid or not eligible for Return to Hub arrival confirmation."
+      );
+    } finally {
+      setVerifyingScan(false);
+    }
+  };
 
   return (
     <section className={`${panel} mb-7 p-6 max-[600px]:p-4`}>
@@ -62,18 +112,19 @@ export default function CoordinatorRthSection() {
             </h2>
           </div>
           <p className="mt-1 text-[13px] text-[#64748b] dark:text-[#9c948c]">
-            Monitor rider returns in transit and verify physical arrival at the hub using the Unified QR Scanner.
+            Monitor rider returns in transit and scan the parcel&apos;s physical QR code at the hub to confirm arrival.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <Link
-            to="/verification?scan=1"
+          <button
+            type="button"
+            onClick={openScanner}
             className={btnPrimary}
-            title="Open the Unified QR Scanner to verify returned parcels"
+            title="Scan the physical QR code attached to a returned parcel"
           >
-            <Icon name="qr-code" className="mr-1.5" /> Scan Unified QR
-          </Link>
+            <Icon name="qr-code" className="mr-1.5" /> Scan Parcel QR
+          </button>
           <button
             type="button"
             onClick={loadRth}
@@ -130,13 +181,13 @@ export default function CoordinatorRthSection() {
             <table className="w-full min-w-[700px] border-collapse text-left text-[13px]">
               <thead className="bg-[#f8fafc] text-xs font-semibold uppercase tracking-wider text-[#64748b] dark:bg-night-head dark:text-[#9c948c]">
                 <tr>
-                  <th className="px-4 py-3">Transaction Number</th>
+                  <th className="px-4 py-3">{tab === "pending" ? "Parcel" : "Transaction Number"}</th>
                   <th className="px-4 py-3">Assigned Rider</th>
                   <th className="px-4 py-3">Seller</th>
                   <th className="px-4 py-3">Return Reason</th>
                   <th className="px-4 py-3">{tab === "pending" ? "Marked For Return" : "Confirmed Date"}</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Action</th>
+                  <th className="px-4 py-3 text-right">{tab === "pending" ? "Verification" : "Action"}</th>
                 </tr>
               </thead>
               <TableSkeleton rows={4} cols={7} />
@@ -157,25 +208,25 @@ export default function CoordinatorRthSection() {
             title={tab === "pending" ? "No pending returns awaiting arrival" : "No confirmed returns yet"}
             text={
               tab === "pending"
-                ? "Parcels marked for Return to Hub by riders will appear here until physically confirmed at the hub."
+                ? "Parcels marked for Return to Hub by riders will appear here until their physical QR code is scanned at the hub."
                 : "Confirmed returns will be preserved here with complete custody history."
             }
           />
         </div>
       ) : (
         <>
-          {/* Desktop & Tablet Table View (min-[701px] — unchanged) */}
+          {/* Desktop & Tablet Table View (min-[701px]) */}
           <div className="hidden min-[701px]:block overflow-x-auto rounded-xl border border-[#e5e7eb] dark:border-night-line">
             <table className="w-full min-w-[700px] border-collapse text-left text-[13px]">
               <thead className="bg-[#f8fafc] text-xs font-semibold uppercase tracking-wider text-[#64748b] dark:bg-night-head dark:text-[#9c948c]">
                 <tr>
-                  <th className="px-4 py-3">Transaction Number</th>
+                  <th className="px-4 py-3">{tab === "pending" ? "Parcel" : "Transaction Number"}</th>
                   <th className="px-4 py-3">Assigned Rider</th>
                   <th className="px-4 py-3">Seller</th>
                   <th className="px-4 py-3">Return Reason</th>
                   <th className="px-4 py-3">{tab === "pending" ? "Marked For Return" : "Confirmed Date"}</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Action</th>
+                  <th className="px-4 py-3 text-right">{tab === "pending" ? "Verification" : "Action"}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e5e7eb] text-[#334155] dark:divide-night-line dark:text-[#d1c9c2]">
@@ -183,8 +234,14 @@ export default function CoordinatorRthSection() {
                   const key = p.parcel_id || p.transaction_number;
                   return (
                     <tr key={key} className="hover:bg-[#f8fafc] dark:hover:bg-night-head/50">
-                      <td className="px-4 py-3.5 font-mono font-bold text-[#1e293b] dark:text-white">
-                        {p.transaction_number || p.parcel_id}
+                      <td
+                        className={`px-4 py-3.5 font-bold text-[#1e293b] dark:text-white ${
+                          tab === "confirmed" ? "font-mono" : ""
+                        }`}
+                      >
+                        {tab === "pending"
+                          ? getPendingParcelLabel(p)
+                          : p.transaction_number || p.parcel_id}
                       </td>
                       <td className="px-4 py-3.5">
                         <span className="font-medium text-[#1e293b] dark:text-white">
@@ -192,7 +249,7 @@ export default function CoordinatorRthSection() {
                         </span>
                       </td>
                       <td className="px-4 py-3.5">
-                        <span>{p.seller_name || p.seller || "Seller"}</span>
+                        <span>{p.shop_name || p.seller_name || p.seller || "Seller"}</span>
                       </td>
                       <td className="px-4 py-3.5 max-w-[200px] truncate" title={p.rth_reason || p.return_note}>
                         <span className="font-semibold text-rose-700 dark:text-rose-400">
@@ -214,23 +271,20 @@ export default function CoordinatorRthSection() {
                         />
                       </td>
                       <td className="px-4 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedParcel(p)}
-                          className={
-                            tab === "pending"
-                              ? "rounded-lg bg-[#dc2626] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#b91c1c]"
-                              : `${btnGhost} !px-3 !py-1 text-xs`
-                          }
-                        >
-                          {tab === "pending" ? (
-                            <>
-                              <Icon name="check" className="mr-1" /> Verify Arrival
-                            </>
-                          ) : (
-                            "View Record"
-                          )}
-                        </button>
+                        {tab === "pending" ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11.5px] font-semibold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                            <Icon name="qr-code" className="h-3.5 w-3.5" />
+                            Awaiting QR Scan
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedContext({ parcel: p, scanProofToken: "", scannedAt: "" })}
+                            className={`${btnGhost} !px-3 !py-1 text-xs`}
+                          >
+                            View Record
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -255,10 +309,16 @@ export default function CoordinatorRthSection() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="block text-[11px] font-semibold uppercase tracking-wide text-[#94a3b8]">
-                        Transaction No.
+                        {tab === "pending" ? "Parcel" : "Transaction No."}
                       </span>
-                      <strong className="block truncate font-mono text-[14px] font-bold text-[#1e293b] dark:text-white">
-                        {p.transaction_number || p.parcel_id}
+                      <strong
+                        className={`block truncate text-[14px] font-bold text-[#1e293b] dark:text-white ${
+                          tab === "confirmed" ? "font-mono" : ""
+                        }`}
+                      >
+                        {tab === "pending"
+                          ? getPendingParcelLabel(p)
+                          : p.transaction_number || p.parcel_id}
                       </strong>
                     </div>
                     <StatusBadge
@@ -287,7 +347,7 @@ export default function CoordinatorRthSection() {
                     <div className="flex min-w-0 items-center gap-1.5">
                       <Icon name="store" className="shrink-0 text-[#94a3b8]" />
                       <span className="truncate">
-                        {p.seller_name || p.seller || "Seller"}
+                        {p.shop_name || p.seller_name || p.seller || "Seller"}
                       </span>
                     </div>
                   </div>
@@ -297,24 +357,20 @@ export default function CoordinatorRthSection() {
                       <Icon name="clock" className="shrink-0" />
                       <span className="truncate">{dateVal}</span>
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedParcel(p)}
-                      className={
-                        tab === "pending"
-                          ? "inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#dc2626] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#b91c1c]"
-                          : `${btnGhost} shrink-0 !px-3 !py-1.5 text-xs`
-                      }
-                    >
-                      {tab === "pending" ? (
-                        <>
-                          <Icon name="check" className="h-3.5 w-3.5" />
-                          <span>Verify Arrival</span>
-                        </>
-                      ) : (
+                    {tab === "pending" ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                        <Icon name="qr-code" className="h-3 w-3" />
+                        <span>Awaiting QR Scan</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedContext({ parcel: p, scanProofToken: "", scannedAt: "" })}
+                        className={`${btnGhost} shrink-0 !px-3 !py-1.5 text-xs`}
+                      >
                         <span>View Record</span>
-                      )}
-                    </button>
+                      </button>
+                    )}
                   </div>
                 </article>
               );
@@ -323,12 +379,77 @@ export default function CoordinatorRthSection() {
         </>
       )}
 
-      {/* Coordinator RTH Physical Confirmation Modal */}
-      {selectedParcel && (
+      {/* Camera-Only Physical QR Scanner Modal (NO manual entry allowed) */}
+      <Modal
+        open={scannerOpen}
+        onClose={() => {
+          if (!verifyingScan) {
+            setScannerOpen(false);
+            setScanError("");
+          }
+        }}
+        z="z-[3400]"
+        className="max-h-[90vh] w-full max-w-[480px] overflow-y-auto p-6 dark:bg-night-panel"
+      >
+        <div className="flex items-center justify-between border-b border-[#eee] pb-3.5 dark:border-night-line">
+          <div>
+            <h3 className="text-[17px] font-bold text-[#1e293b] dark:text-white">
+              Scan Physical Parcel QR
+            </h3>
+            <p className="text-[12px] text-[#64748b] dark:text-[#9c948c]">
+              Point your camera at the QR code attached to the returned parcel at the hub.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setScannerOpen(false);
+              setScanError("");
+            }}
+            aria-label="Close scanner"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#f4f6f8] text-[#7c8da0] hover:text-[#1e293b] dark:bg-night-line dark:hover:text-white"
+          >
+            <Icon name="x" className="text-sm" />
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          {scannerOpen && (
+            <QrScanner
+              autoStart
+              btnClass="bg-brand hover:bg-brand-dark"
+              onScan={handlePhysicalQrScan}
+            />
+          )}
+
+          {verifyingScan && (
+            <div className="flex items-center justify-center gap-2 rounded-xl border border-brand/25 bg-brand-soft/60 px-3 py-2.5 text-[12.5px] font-semibold text-brand dark:bg-brand/15">
+              <Icon name="refresh-cw" className="h-4 w-4 animate-spin" />
+              <span>Validating scanned parcel QR…</span>
+            </div>
+          )}
+
+          {scanError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-[12.5px] font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+              <Icon name="circle-alert" className="mr-1.5 inline" />
+              {scanError}
+            </div>
+          )}
+
+          <p className="text-center text-[11.5px] text-[#64748b] dark:text-[#9c948c]">
+            Manual transaction number entry is disabled for Return to Hub physical arrival verification.
+          </p>
+        </div>
+      </Modal>
+
+      {/* Coordinator RTH Physical Confirmation / Record Modal */}
+      {selectedContext?.parcel && (
         <CoordinatorRthModal
-          parcel={selectedParcel}
-          open={!!selectedParcel}
-          onClose={() => setSelectedParcel(null)}
+          parcel={selectedContext.parcel}
+          scanProofToken={selectedContext.scanProofToken}
+          scannedAt={selectedContext.scannedAt}
+          open={!!selectedContext?.parcel}
+          onClose={() => setSelectedContext(null)}
           onConfirmed={() => {
             loadRth();
           }}

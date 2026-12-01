@@ -1787,9 +1787,9 @@ async function getVideoUploadSignature(req, res) {
       cloudinary && cloudinary.utils && typeof cloudinary.utils.api_sign_request === "function"
         ? cloudinary.utils.api_sign_request(paramsToSign, apiSecret)
         : crypto
-            .createHash("sha1")
-            .update(`folder=${folder}&public_id=${publicId}&timestamp=${timestamp}${apiSecret}`)
-            .digest("hex");
+          .createHash("sha1")
+          .update(`folder=${folder}&public_id=${publicId}&timestamp=${timestamp}${apiSecret}`)
+          .digest("hex");
 
     return res.json({
       success: true,
@@ -4615,6 +4615,112 @@ async function riderRequestRth(req, res) {
   }
 }
 
+// ── Physical QR Scan Proof Helpers for Return to Hub (RTH) Arrival Verification ──
+const RTH_SCAN_PROOF_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const consumedRthScanNonces = new Map();
+
+function getRthScanSecret() {
+  return String(process.env.JWT_SECRET || "logisync-rth-scan-secret-fallback");
+}
+
+function pruneConsumedRthNonces() {
+  const now = Date.now();
+  for (const [nonce, exp] of consumedRthScanNonces.entries()) {
+    if (exp <= now) consumedRthScanNonces.delete(nonce);
+  }
+}
+
+function buildRthDisplayLabel(row) {
+  const shopOrSeller = String(row?.shop_name || row?.seller_name || "Seller").trim() || "Seller";
+  return `${shopOrSeller}'s Parcel`;
+}
+
+function extractRthScannedCode(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+  const match = text.toUpperCase().match(/\b(?:PH[0-9]{10}[A-Z]|PH[0-9]{12}|SPX[0-9A-Z]{6,20})\b/);
+  if (match) return match[0];
+  return text.replace(/\s+/g, "").toUpperCase();
+}
+
+function signRthScanProof({ parcelId, transactionNumber, coordinatorId, scannedAt }) {
+  const nonce = crypto.randomBytes(16).toString("hex");
+  const exp = Date.now() + RTH_SCAN_PROOF_TTL_MS;
+  const payload = {
+    p: String(parcelId),
+    t: String(transactionNumber || ""),
+    c: String(coordinatorId),
+    s: String(scannedAt),
+    e: exp,
+    n: nonce,
+    src: "camera_qr"
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sigB64 = crypto
+    .createHmac("sha256", getRthScanSecret())
+    .update(payloadB64)
+    .digest("base64url");
+  return `${payloadB64}.${sigB64}`;
+}
+
+function verifyRthScanProof(token, { expectedParcelId, expectedCoordinatorId } = {}) {
+  pruneConsumedRthNonces();
+  const raw = String(token || "").trim();
+  const parts = raw.split(".");
+  if (parts.length !== 2) {
+    return { valid: false, reason: "Invalid physical QR scan proof." };
+  }
+  const [payloadB64, sigB64] = parts;
+  const expectedSig = crypto
+    .createHmac("sha256", getRthScanSecret())
+    .update(payloadB64)
+    .digest("base64url");
+
+  const sigBuf = Buffer.from(sigB64);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return { valid: false, reason: "Physical QR scan proof signature is invalid." };
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+  } catch {
+    return { valid: false, reason: "Physical QR scan proof is malformed." };
+  }
+
+  if (payload.src !== "camera_qr") {
+    return { valid: false, reason: "Physical camera QR scan is required." };
+  }
+  if (!payload.e || Number(payload.e) <= Date.now()) {
+    return { valid: false, reason: "Physical QR scan proof has expired. Please scan the parcel QR code again." };
+  }
+  if (!payload.n || consumedRthScanNonces.has(payload.n)) {
+    return { valid: false, reason: "This physical QR scan proof has already been used. Please scan the parcel again if needed." };
+  }
+  if (expectedParcelId && String(payload.p) !== String(expectedParcelId)) {
+    return { valid: false, reason: "Scanned QR proof does not match the target parcel." };
+  }
+  if (expectedCoordinatorId && String(payload.c) !== String(expectedCoordinatorId)) {
+    return { valid: false, reason: "Physical QR scan proof belongs to a different coordinator session." };
+  }
+
+  return {
+    valid: true,
+    nonce: payload.n,
+    exp: Number(payload.e),
+    scannedAt: payload.s,
+    parcelId: payload.p,
+    transactionNumber: payload.t
+  };
+}
+
+function consumeRthScanNonce(nonce, exp) {
+  if (!nonce) return;
+  consumedRthScanNonces.set(nonce, Number(exp) || Date.now() + RTH_SCAN_PROOF_TTL_MS);
+  if (consumedRthScanNonces.size > 500) pruneConsumedRthNonces();
+}
+
 // GET /api/parcels/coordinator/rth
 // Coordinator: Returns all RTH parcels, separated into pending physical arrival and confirmed
 async function coordinatorListRth(req, res) {
@@ -4641,6 +4747,8 @@ async function coordinatorListRth(req, res) {
     const confirmed = [];
 
     for (const row of rows) {
+      const displayLabel = buildRthDisplayLabel(row);
+
       // 1. Confirmed Return to Hub
       const isConfirmed =
         row.status === "RTH_CONFIRMED" ||
@@ -4650,13 +4758,21 @@ async function coordinatorListRth(req, res) {
       if (isConfirmed) {
         confirmed.push({
           ...row,
+          display_label: displayLabel,
           displayStatus: "Return to Hub – Confirmed",
           confirmationStatus: "Confirmed"
         });
         continue;
       }
 
-      // 2. Exclude parcels that are already delivered
+      // 2. Exclude rejected or already delivered parcels
+      const isRejected =
+        String(row.status || "").toUpperCase() === "REJECTED" ||
+        String(row.verification_status || "").toUpperCase() === "REJECTED";
+      if (isRejected) {
+        continue;
+      }
+
       const isDelivered =
         row.status === "DELIVERED" ||
         row.delivery_status === "DELIVERED" ||
@@ -4688,11 +4804,18 @@ async function coordinatorListRth(req, res) {
       const isPendingRth = isCurrentRth || isLegacyRth;
 
       if (isPendingRth) {
-        pending.push({
+        // Security: Strip transaction_number from Pending Arrival list so Coordinators
+        // must physically scan the QR code attached to the returned parcel at the hub.
+        const sanitizedPending = {
           ...row,
+          transaction_number: null,
+          qr_code: null,
+          qr_data: null,
+          display_label: displayLabel,
           displayStatus: "Return to Hub",
           confirmationStatus: "Pending Physical Arrival"
-        });
+        };
+        pending.push(sanitizedPending);
       }
     }
 
@@ -4712,14 +4835,167 @@ async function coordinatorListRth(req, res) {
   }
 }
 
+// POST /api/parcels/coordinator/rth/scan-verify
+// Coordinator: Validates a physical camera QR scan against a Pending Arrival RTH parcel
+// and mints a short-lived, single-use HMAC-signed scan_proof_token.
+async function coordinatorScanVerifyRth(req, res) {
+  try {
+    await ensureCustomerSchema();
+    const scanSource = String(req.body?.scan_source || "").trim().toLowerCase();
+    const rawCode = String(req.body?.scanned_code || req.body?.code || "").trim();
+
+    if (scanSource !== "camera_qr") {
+      return res.status(403).json({
+        success: false,
+        code: "PHYSICAL_QR_SCAN_REQUIRED",
+        message: "Physical camera QR scan is required to verify Return to Hub arrival. Manual entry is not permitted."
+      });
+    }
+
+    const scannedCode = extractRthScannedCode(rawCode);
+    if (!scannedCode) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_QR_CODE",
+        message: "Invalid or empty QR code scanned."
+      });
+    }
+
+    // Strict match against transaction_number only (never parcel_id)
+    const [rows] = await pool.query(
+      `SELECT p.*,
+              u.name AS seller_name, u.email AS seller_email, u.shop_name, u.seller_code,
+              r.name AS rider_name, r.phone AS rider_contact,
+              cr.name AS rth_confirmed_by_name,
+              rq.name AS rth_requested_by_name
+       FROM parcels p
+       JOIN users u ON p.seller_id = u.user_id
+       LEFT JOIN users r ON p.rider_id = r.user_id
+       LEFT JOIN users cr ON p.rth_confirmed_by = cr.user_id
+       LEFT JOIN users rq ON p.rth_requested_by = rq.user_id
+       WHERE UPPER(BTRIM(COALESCE(p.transaction_number, ''))) = ?
+       LIMIT 1`,
+      [scannedCode]
+    );
+
+    if (!rows.length) {
+      return res.status(404).json({
+        success: false,
+        code: "RTH_QR_NOT_FOUND",
+        message: "Scanned QR code does not match any registered parcel in the system."
+      });
+    }
+
+    const p = rows[0];
+
+    if (String(p.status || "").toUpperCase() === "REJECTED" || String(p.verification_status || "").toUpperCase() === "REJECTED") {
+      return res.status(409).json({
+        success: false,
+        code: "PARCEL_PERMANENTLY_REJECTED",
+        message: "This parcel is permanently Rejected and cannot be confirmed as Return to Hub."
+      });
+    }
+
+    if (p.rth_status === "CONFIRMED" || p.status === "RTH_CONFIRMED" || Boolean(p.rth_confirmed_at)) {
+      return res.status(409).json({
+        success: false,
+        code: "RTH_ALREADY_CONFIRMED",
+        message: "This parcel's Return to Hub arrival has already been confirmed at the hub.",
+        parcel: {
+          ...p,
+          display_label: buildRthDisplayLabel(p),
+          displayStatus: "Return to Hub – Confirmed"
+        }
+      });
+    }
+
+    const isDelivered =
+      p.status === "DELIVERED" ||
+      p.delivery_status === "DELIVERED" ||
+      Boolean(p.delivered_at);
+    if (isDelivered) {
+      return res.status(400).json({
+        success: false,
+        code: "RTH_INVALID_STATUS",
+        message: "This parcel has already been delivered and is not pending Return to Hub arrival."
+      });
+    }
+
+    const isRescheduled =
+      p.status === "RESCHEDULED" ||
+      (Boolean(p.rescheduled) && p.status !== "RETURN_TO_HUB" && p.status !== "RTH_PENDING");
+    if (isRescheduled) {
+      return res.status(400).json({
+        success: false,
+        code: "RTH_INVALID_STATUS",
+        message: "This parcel is currently scheduled for delivery and is not pending Return to Hub arrival."
+      });
+    }
+
+    const isCurrentRth =
+      p.status === "RETURN_TO_HUB" ||
+      (p.delivery_status === "RETURN_TO_HUB" && (p.rth_status === "PENDING" || p.rth_status === "PENDING_CONFIRMATION"));
+    const isLegacyRth =
+      p.status === "RTH_PENDING" ||
+      (p.delivery_status === "FAILED" && Boolean(p.return_to_hub) && (p.rth_status === "PENDING" || p.rth_status === "PENDING_CONFIRMATION")) ||
+      (Boolean(p.return_to_hub) && (p.rth_status === "PENDING" || p.rth_status === "PENDING_CONFIRMATION"));
+
+    if (!isCurrentRth && !isLegacyRth) {
+      return res.status(400).json({
+        success: false,
+        code: "RTH_NOT_PENDING",
+        message: `Parcel is currently in '${p.status || p.delivery_status || "UNKNOWN"}' status and is not marked as Pending Arrival.`
+      });
+    }
+
+    const scannedAt = new Date().toISOString();
+    const scanProofToken = signRthScanProof({
+      parcelId: p.parcel_id,
+      transactionNumber: p.transaction_number,
+      coordinatorId: req.user.user_id,
+      scannedAt
+    });
+
+    return res.json({
+      success: true,
+      message: "Physical QR scan verified for Pending Arrival parcel.",
+      scan_proof_token: scanProofToken,
+      scanned_at: scannedAt,
+      parcel: {
+        ...p,
+        display_label: buildRthDisplayLabel(p),
+        displayStatus: "Return to Hub",
+        confirmationStatus: "Pending Physical Arrival"
+      }
+    });
+  } catch (error) {
+    console.error("coordinatorScanVerifyRth error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to verify scanned QR code for Return to Hub."
+    });
+  }
+}
+
 // POST /api/parcels/coordinator/:parcelId/rth-confirm
 // Coordinator: Confirm parcel physically arrived at the hub -> Return to Hub – Confirmed
+// Strictly requires a valid HMAC-signed single-use scan_proof_token from camera QR scan.
 async function coordinatorConfirmRth(req, res) {
   let connection;
   try {
     await ensureCustomerSchema();
     const parcelId = String(req.params.parcelId || "").trim();
     const notes = String(req.body?.notes || req.body?.remarks || "").trim().slice(0, 500);
+    const scanSource = String(req.body?.scan_source || "").trim().toLowerCase();
+    const scanProofToken = String(req.body?.scan_proof_token || "").trim();
+
+    if (scanSource !== "camera_qr" || !scanProofToken) {
+      return res.status(403).json({
+        success: false,
+        code: "PHYSICAL_QR_SCAN_REQUIRED",
+        message: "Physical QR code scan via camera is required to confirm Return to Hub arrival. Manual confirmation or typed transaction numbers are not accepted."
+      });
+    }
 
     connection = await pool.getConnection();
     await connection.beginTransaction();
@@ -4749,6 +5025,7 @@ async function coordinatorConfirmRth(req, res) {
       await connection.rollback();
       return res.status(409).json({
         success: false,
+        code: "RTH_ALREADY_CONFIRMED",
         message: "This parcel return has already been confirmed returned to the hub."
       });
     }
@@ -4791,7 +5068,8 @@ async function coordinatorConfirmRth(req, res) {
 
     const isLegacyRth =
       p.status === "RTH_PENDING" ||
-      (p.delivery_status === "FAILED" && Boolean(p.return_to_hub) && (p.rth_status === "PENDING" || p.rth_status === "PENDING_CONFIRMATION"));
+      (p.delivery_status === "FAILED" && Boolean(p.return_to_hub) && (p.rth_status === "PENDING" || p.rth_status === "PENDING_CONFIRMATION")) ||
+      (Boolean(p.return_to_hub) && (p.rth_status === "PENDING" || p.rth_status === "PENDING_CONFIRMATION"));
 
     const isEligibleForRthConfirmation = isCurrentRth || isLegacyRth;
 
@@ -4805,6 +5083,23 @@ async function coordinatorConfirmRth(req, res) {
       });
     }
 
+    // 4. Verify physical camera QR scan proof token (bound to parcel_id, coordinator_id, and single-use nonce)
+    const proof = verifyRthScanProof(scanProofToken, {
+      expectedParcelId: p.parcel_id,
+      expectedCoordinatorId: req.user.user_id
+    });
+    if (!proof.valid) {
+      await connection.rollback();
+      return res.status(403).json({
+        success: false,
+        code: "PHYSICAL_QR_SCAN_REQUIRED",
+        message: proof.reason || "Valid physical QR scan proof is required to confirm Return to Hub arrival."
+      });
+    }
+
+    const confirmedAtDate = proof.scannedAt ? new Date(proof.scannedAt) : new Date();
+    const safeConfirmedAt = Number.isNaN(confirmedAtDate.getTime()) ? new Date() : confirmedAtDate;
+
     const previousStatus = p.status;
     await connection.query(
       `UPDATE parcels
@@ -4813,12 +5108,12 @@ async function coordinatorConfirmRth(req, res) {
            return_to_hub = TRUE,
            return_coordinated = TRUE,
            rth_status = 'CONFIRMED',
-           rth_confirmed_at = NOW(),
+           rth_confirmed_at = ?,
            rth_confirmed_by = ?,
            rth_confirmed_notes = ?,
            updated_at = NOW()
        WHERE parcel_id = ?`,
-      [req.user.user_id, notes || null, p.parcel_id]
+      [safeConfirmedAt, req.user.user_id, notes || null, p.parcel_id]
     );
 
     await recordParcelHistory(connection, {
@@ -4829,20 +5124,23 @@ async function coordinatorConfirmRth(req, res) {
       actorId: req.user.user_id,
       actorName: req.user.name,
       actorRole: "coordinator",
-      reason: p.rth_reason || p.last_failure || "Return confirmed by Hub Coordinator",
-      notes: notes || "Coordinator verified physical arrival of parcel at the hub."
+      reason: p.rth_reason || p.last_failure || "Return confirmed by Hub Coordinator via physical QR scan",
+      notes: notes
+        ? `${notes} (Verified via physical QR scan at ${safeConfirmedAt.toISOString()})`
+        : `Coordinator verified physical arrival of parcel at the hub via QR scan at ${safeConfirmedAt.toISOString()}.`
     });
 
     await logAudit(req.user, {
       category: "Return to Hub",
       action: "Confirmed Return to Hub",
       target: p.parcel_id,
-      detail: `Confirmed parcel physically returned to hub.${notes ? ` Note: ${notes}` : ""}`,
+      detail: `Confirmed parcel physically returned to hub via QR scan (${safeConfirmedAt.toISOString()}).${notes ? ` Note: ${notes}` : ""}`,
       sellerId: p.seller_id,
       riderId: p.rider_id
     });
 
     await connection.commit();
+    consumeRthScanNonce(proof.nonce, proof.exp);
 
     return res.json({
       success: true,
@@ -4851,7 +5149,8 @@ async function coordinatorConfirmRth(req, res) {
       status: "RTH_CONFIRMED",
       displayStatus: "Return to Hub – Confirmed",
       rth_status: "CONFIRMED",
-      rth_confirmed_at: new Date().toISOString()
+      rth_confirmed_by: req.user.user_id,
+      rth_confirmed_at: safeConfirmedAt.toISOString()
     });
   } catch (error) {
     if (connection) await connection.rollback();
@@ -5572,6 +5871,7 @@ module.exports = {
   riderReschedule,
   riderRequestRth,
   coordinatorListRth,
+  coordinatorScanVerifyRth,
   coordinatorConfirmRth,
   coordinatorArchiveParcel,
   coordinatorRestoreParcel,

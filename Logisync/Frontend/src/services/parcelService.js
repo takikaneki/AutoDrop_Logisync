@@ -458,11 +458,18 @@ export const riderRequestRth = (parcelId, { reason, notes, proof } = {}) =>
 export const fetchCoordinatorRth = () =>
   api("/parcels/coordinator/rth");
 
-// Coordinator: Confirm Return to Hub
-export const confirmCoordinatorRth = (parcelId, { notes } = {}) =>
+// Coordinator: Verify physical camera QR scan for a Pending Arrival RTH parcel
+export const verifyCoordinatorRthQrScan = (scannedCode) =>
+  api("/parcels/coordinator/rth/scan-verify", {
+    method: "POST",
+    body: { scanned_code: scannedCode, scan_source: "camera_qr" },
+  });
+
+// Coordinator: Confirm Return to Hub (requires server-signed physical camera QR scan proof)
+export const confirmCoordinatorRth = (parcelId, { notes, scan_proof_token, scan_source = "camera_qr" } = {}) =>
   api(`/parcels/coordinator/${enc(parcelId)}/rth-confirm`, {
     method: "POST",
-    body: { notes },
+    body: { notes, scan_proof_token, scan_source },
   });
 
 // Complete movement and status history for a parcel

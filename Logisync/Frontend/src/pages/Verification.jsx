@@ -24,6 +24,7 @@ import {
   getVideoUrl,
   listParcels,
   scanUnifiedQr,
+  verifyCoordinatorRthQrScan,
 } from "../services/parcelService.js";
 import { logAction } from "../store/audit.js";
 import { toast } from "../store/toast.js";
@@ -248,15 +249,39 @@ export default function Verification() {
 
   const review = (p) => openParcel(() => getCoordinatorParcel(p.parcel_id));
 
-  const onScanValue = async (value) => {
+  const onScanValue = async (value, source = "manual") => {
     setLooking(true);
     setLookupError("");
     try {
       const res = await scanUnifiedQr(value);
       if (res?.success) {
-        if (res.action === "CONFIRM_RTH" || res.action === "RTH_ALREADY_CONFIRMED") {
+        if (res.action === "CONFIRM_RTH") {
+          if (source !== "camera") {
+            setLookupError(
+              "Physical QR scan via camera is required to confirm Return to Hub arrival. Manual entry is not permitted."
+            );
+            return;
+          }
+          const scanRes = await verifyCoordinatorRthQrScan(value);
+          if (scanRes?.success && scanRes?.scan_proof_token) {
+            setScanOpen(false);
+            setRthModalParcel({
+              parcel: scanRes.parcel || res.parcel,
+              scanProofToken: scanRes.scan_proof_token,
+              scannedAt: scanRes.scanned_at,
+            });
+            return;
+          }
+          setLookupError(scanRes?.message || "Failed to verify physical QR scan for Return to Hub.");
+          return;
+        }
+        if (res.action === "RTH_ALREADY_CONFIRMED") {
           setScanOpen(false);
-          setRthModalParcel(res.parcel);
+          setRthModalParcel({
+            parcel: res.parcel,
+            scanProofToken: "",
+            scannedAt: "",
+          });
           return;
         }
       }
@@ -793,10 +818,12 @@ export default function Verification() {
         )}
       </Modal>
 
-      {rthModalParcel && (
+      {rthModalParcel?.parcel && (
         <CoordinatorRthModal
-          parcel={rthModalParcel}
-          open={!!rthModalParcel}
+          parcel={rthModalParcel.parcel}
+          scanProofToken={rthModalParcel.scanProofToken}
+          scannedAt={rthModalParcel.scannedAt}
+          open={!!rthModalParcel?.parcel}
           onClose={() => setRthModalParcel(null)}
           onConfirmed={() => {
             load();

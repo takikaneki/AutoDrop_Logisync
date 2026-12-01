@@ -7,19 +7,32 @@ import { formatDate } from "../../utils/format.js";
 import { toast } from "../../store/toast.js";
 import Icon from "../Icon.jsx";
 
-export default function CoordinatorRthModal({ parcel, open, onClose, onConfirmed }) {
+export default function CoordinatorRthModal({
+  parcel,
+  open,
+  onClose,
+  onConfirmed,
+  scanProofToken = "",
+  scannedAt = "",
+}) {
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   if (!parcel) return null;
 
-  const txn = parcel.transaction_number || parcel.parcel_id || "—";
-  const parcelId = parcel.parcel_id || parcel.transaction_number;
   const isConfirmed =
     parcel.rth_status === "CONFIRMED" ||
     parcel.status === "RTH_CONFIRMED" ||
     parcel.status === "Return to Hub – Confirmed";
+  const hasValidScanProof = Boolean(String(scanProofToken || "").trim());
+
+  const shopOrSeller = String(
+    parcel.shop_name || parcel.seller_name || parcel.seller || "Seller"
+  ).trim() || "Seller";
+  const displayLabel = parcel.display_label || `${shopOrSeller}'s Parcel`;
+  const txn = parcel.transaction_number || parcel.parcel_id || "—";
+  const parcelId = parcel.parcel_id || parcel.transaction_number;
 
   const riderName =
     parcel.assigned_rider_name ||
@@ -34,6 +47,7 @@ export default function CoordinatorRthModal({ parcel, open, onClose, onConfirmed
     "Buyer Cancelled / Refused Delivery";
   const requestedAt = parcel.rth_requested_at || parcel.updated_at;
   const confirmedAt = parcel.rth_confirmed_at;
+  const confirmedByName = parcel.rth_confirmed_by_name;
   const confirmedNotes = parcel.rth_confirmed_notes;
   const proofPhoto = parcel.delivery_proof || parcel.proof || "";
 
@@ -42,13 +56,30 @@ export default function CoordinatorRthModal({ parcel, open, onClose, onConfirmed
       toast("This parcel has already been confirmed at the Hub.", "info");
       return;
     }
+    if (!hasValidScanProof) {
+      setError(
+        "Physical QR code scan via camera is required before confirming arrival at the hub."
+      );
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      const res = await confirmCoordinatorRth(parcelId, { notes: notes.trim() });
+      const res = await confirmCoordinatorRth(parcelId, {
+        notes: notes.trim(),
+        scan_proof_token: scanProofToken,
+        scan_source: "camera_qr",
+      });
       if (res?.success) {
         toast(`Parcel ${txn} physical arrival confirmed at the Hub.`, "success");
-        if (onConfirmed) onConfirmed(res.parcel || { ...parcel, rth_status: "CONFIRMED", status: "RTH_CONFIRMED" });
+        if (onConfirmed)
+          onConfirmed(
+            res.parcel || {
+              ...parcel,
+              rth_status: "CONFIRMED",
+              status: "RTH_CONFIRMED",
+            }
+          );
         onClose();
       } else {
         setError(res?.message || "Failed to confirm return to hub.");
@@ -86,14 +117,20 @@ export default function CoordinatorRthModal({ parcel, open, onClose, onConfirmed
       </div>
 
       <div className="mt-4 space-y-4">
-        {/* Top Status & Txn */}
+        {/* Top Status & Identifier */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f8fafc] p-3.5 dark:bg-night-soft">
           <div>
             <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#64748b] dark:text-[#9c948c]">
-              Transaction Number
+              {isConfirmed || hasValidScanProof ? "Transaction Number" : "Parcel"}
             </span>
-            <span className="font-mono text-[16px] font-bold text-[#1e293b] dark:text-white">
-              {txn}
+            <span
+              className={
+                isConfirmed || hasValidScanProof
+                  ? "font-mono text-[16px] font-bold text-[#1e293b] dark:text-white"
+                  : "text-[16px] font-bold text-[#1e293b] dark:text-white"
+              }
+            >
+              {isConfirmed || hasValidScanProof ? txn : displayLabel}
             </span>
           </div>
           <div>
@@ -106,6 +143,20 @@ export default function CoordinatorRthModal({ parcel, open, onClose, onConfirmed
             />
           </div>
         </div>
+
+        {/* Physical QR Scan Verified Banner */}
+        {!isConfirmed && hasValidScanProof && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[12.5px] text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300">
+            <Icon name="qr-code" className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <div>
+              <strong className="font-bold">Physical QR Scan Verified</strong>
+              <p className="mt-0.5 text-[12px] opacity-90">
+                Parcel QR matched at the hub
+                {scannedAt ? ` on ${formatDate(scannedAt)}` : ""}. You may now confirm physical arrival.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Parcel Details */}
         <div className="space-y-2 rounded-xl border border-[#e5e7eb] p-3.5 text-[13px] dark:border-night-line">
@@ -135,6 +186,15 @@ export default function CoordinatorRthModal({ parcel, open, onClose, onConfirmed
                 <span className="text-[#64748b] dark:text-[#9c948c]">Hub Confirmed:</span>
                 <span className="font-bold text-[#7c3aed] dark:text-[#c4b5fd]">
                   {formatDate(confirmedAt)}
+                </span>
+              </>
+            )}
+
+            {isConfirmed && confirmedByName && (
+              <>
+                <span className="text-[#64748b] dark:text-[#9c948c]">Confirmed By:</span>
+                <span className="font-semibold text-[#1e293b] dark:text-white">
+                  {confirmedByName}
                 </span>
               </>
             )}
@@ -169,6 +229,11 @@ export default function CoordinatorRthModal({ parcel, open, onClose, onConfirmed
             <Icon name="circle-check" className="mr-2 font-bold" />
             <strong>Physical Return Confirmed:</strong> This parcel has been safely received and confirmed at the Hub. No further action is required.
           </div>
+        ) : !hasValidScanProof ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-200">
+            <Icon name="qr-code" className="mr-2 font-bold" />
+            <strong>Physical QR Scan Required:</strong> Scan the actual QR code attached to this returned parcel using the camera QR scanner to confirm its physical arrival at the hub.
+          </div>
         ) : (
           <div>
             <label className={labelCls} htmlFor="hubNotes">
@@ -197,7 +262,7 @@ export default function CoordinatorRthModal({ parcel, open, onClose, onConfirmed
         <button type="button" onClick={onClose} className={btnGhost}>
           Close
         </button>
-        {!isConfirmed && (
+        {!isConfirmed && hasValidScanProof && (
           <button
             type="button"
             onClick={handleConfirm}

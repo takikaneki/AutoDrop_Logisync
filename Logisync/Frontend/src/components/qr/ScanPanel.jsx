@@ -22,7 +22,7 @@ export default function ScanPanel({
   const [manual, setManual] = useState("");
   const [error, setError] = useState("");
 
-  const submit = (raw) => {
+  const submit = (raw, source = "manual") => {
     const value = parseTransactionNumber(raw);
     if (!value) return setError("Enter a transaction number first.");
     if (!isValidTransactionNumber(value)) {
@@ -31,7 +31,7 @@ export default function ScanPanel({
       );
     }
     setError("");
-    onValue(value);
+    onValue(value, source);
   };
 
   return (
@@ -41,7 +41,7 @@ export default function ScanPanel({
         <QrScanner
           btnClass={btnClass}
           autoStart={autoStart}
-          onScan={(text) => submit(text)}
+          onScan={(text) => submit(text, "camera")}
         />
       </div>
 
@@ -69,7 +69,7 @@ export default function ScanPanel({
           className="flex items-center gap-2 max-[380px]:flex-col max-[380px]:items-stretch"
           onSubmit={(e) => {
             e.preventDefault();
-            submit(manual);
+            submit(manual, "manual");
           }}
         >
           <div className="relative min-w-0 flex-1">
