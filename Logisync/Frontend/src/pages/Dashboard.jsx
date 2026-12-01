@@ -68,6 +68,33 @@ export default function Dashboard() {
   const stats = parcelStats(real);
   const v = (n) => (loadingStats ? "…" : n);
   const countStatus = (s) => real.filter((p) => p.status === s).length;
+  const needsVerificationCount = useMemo(() => countStatus("VIDEO_SUBMITTED"), [real]);
+  const verifiedReadyCount = useMemo(() => countStatus("VERIFIED"), [real]);
+  const deliveredCount = useMemo(
+    () => real.filter((p) => getParcelStatus(p) === "Delivered").length,
+    [real]
+  );
+  const inTransitCount = useMemo(
+    () =>
+      real.filter((p) => {
+        const s = getParcelStatus(p);
+        return s === "In Transit" || s === "Rescheduled";
+      }).length,
+    [real]
+  );
+  const failedOrRthCount = useMemo(
+    () =>
+      real.filter((p) => {
+        const s = getParcelStatus(p);
+        return (
+          s === "Failed Delivery" ||
+          s === "Return to Hub" ||
+          String(s || "").startsWith("Return to Hub") ||
+          Boolean(p.returnToHub || p.return_to_hub)
+        );
+      }).length,
+    [real]
+  );
 
   const [period, setPeriod] = useState("day");
   const [weekOffset, setWeekOffset] = useState(0);
@@ -161,11 +188,11 @@ export default function Dashboard() {
                     to: "/parcels",
                     badge: "All Shipments",
                     icon: "package",
-                    subtext: `${v(real.filter((p) => p.returnToHub || p.status === "RETURN_TO_HUB" || p.status === "DELIVERY_FAILED").length)} failed / return to hub`,
+                    subtext: `${v(failedOrRthCount)} failed / return to hub`,
                   },
                   {
                     label: "Needs Verification",
-                    value: v(stats.flagged),
+                    value: v(needsVerificationCount),
                     tone: "yellow",
                     to: "/verification?status=VIDEO_SUBMITTED",
                     badge: "Pending Review",
@@ -174,7 +201,7 @@ export default function Dashboard() {
                   },
                   {
                     label: "Verified Parcels",
-                    value: v(stats.pending),
+                    value: v(verifiedReadyCount),
                     tone: "green",
                     to: "/verification?status=VERIFIED",
                     badge: "Cleared",
@@ -191,10 +218,10 @@ export default function Dashboard() {
               role="coordinator"
               loading={loadingStats}
               pipeline={[
-                { label: "Needs Review", count: offlineEmpty ? "—" : v(countStatus("VIDEO_SUBMITTED")), icon: "video", tone: "yellow", to: "/verification?status=VIDEO_SUBMITTED" },
-                { label: "In Transit / Pending", count: offlineEmpty ? "—" : v(countStatus("OUT_FOR_DELIVERY") + countStatus("RESCHEDULED") + countStatus("WAITING_FOR_VIDEO") + countStatus("PENDING")), icon: "truck", tone: "orange", to: "/parcels?status=In%20Transit" },
-                { label: "Verified / Delivered", count: offlineEmpty ? "—" : v(countStatus("VERIFIED") + countStatus("DELIVERED")), icon: "circle-check", tone: "green", to: "/verification?status=VERIFIED" },
-                { label: "Failed / Return to Hub", count: offlineEmpty ? "—" : v(stats.flagged), icon: "triangle-alert", tone: "red", to: "/parcels?status=Failed%20%2F%20Return%20to%20Hub" },
+                { label: "Needs Review", count: offlineEmpty ? "—" : v(needsVerificationCount), icon: "video", tone: "yellow", to: "/verification?status=VIDEO_SUBMITTED" },
+                { label: "In Transit", count: offlineEmpty ? "—" : v(inTransitCount), icon: "truck", tone: "orange", to: "/parcels?status=In%20Transit" },
+                { label: "Delivered", count: offlineEmpty ? "—" : v(deliveredCount), icon: "circle-check", tone: "green", to: "/parcels?status=Delivered" },
+                { label: "Failed / Return to Hub", count: offlineEmpty ? "—" : v(failedOrRthCount), icon: "triangle-alert", tone: "red", to: "/parcels?status=Failed%20%2F%20Return%20to%20Hub" },
               ]}
             />
           </div>

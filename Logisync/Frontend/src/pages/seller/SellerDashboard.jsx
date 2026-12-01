@@ -37,21 +37,26 @@ export default function SellerDashboard() {
   );
 
   const count = (...s) => parcels.filter((p) => s.includes(p.status)).length;
-  const needsVideoParcels = parcels.filter(
-    (p) =>
-      p.status !== "DELIVERED" &&
-      !p.returnToHub &&
-      p.status !== "RETURN_TO_HUB" &&
-      ["WAITING_FOR_VIDEO", "REUPLOAD_REQUESTED"].includes(p.status)
+  // Exact same predicates as Seller ParcelRecords.jsx FILTERS so Dashboard -> Module counts match 1:1
+  const needsVideoParcels = parcels.filter((p) =>
+    ["WAITING_FOR_VIDEO", "REUPLOAD_REQUESTED"].includes(p.status)
   );
+  const underVerificationCount = count("VIDEO_SUBMITTED");
+  const verifiedOrInDelivery = parcels.filter(
+    (p) =>
+      ["VERIFIED", "OUT_FOR_DELIVERY", "RESCHEDULED", "DELIVERED"].includes(p.status) &&
+      !p.returnToHub &&
+      !p.rth_status
+  ).length;
   const returnToHubParcels = parcels.filter(
-    (p) => p.status !== "DELIVERED" && (p.status === "RETURN_TO_HUB" || Boolean(p.returnToHub))
+    (p) =>
+      ["RETURN_TO_HUB", "REJECTED", "DELIVERY_FAILED", "RTH_PENDING", "RTH_CONFIRMED"].includes(p.status) ||
+      Boolean(p.returnToHub || p.rth_status)
   );
   const needAction = [...needsVideoParcels, ...returnToHubParcels];
 
   const v = (n) => (loading ? "…" : n);
   const link = (p) => `/seller/scan?txn=${encodeURIComponent(p.transaction_number || p.parcel_id)}`;
-  const verifiedOrInDelivery = count("VERIFIED", "OUT_FOR_DELIVERY", "RESCHEDULED", "DELIVERED");
   const dispatchRate = parcels.length ? `${Math.round((verifiedOrInDelivery / parcels.length) * 100)}%` : "0%";
 
   const actionTasks = needAction.slice(0, 5).map((p) => {
@@ -107,12 +112,12 @@ export default function SellerDashboard() {
                   },
                   {
                     label: "Needs Video",
-                    value: v(count("WAITING_FOR_VIDEO", "REUPLOAD_REQUESTED")),
+                    value: v(needsVideoParcels.length),
                     tone: "orange",
                     to: "/seller/parcels?status=NEEDS_VIDEO",
                     badge: "Action Required",
                     icon: "video",
-                    subtext: `${v(count("VIDEO_SUBMITTED"))} under verification`,
+                    subtext: `${v(underVerificationCount)} under verification`,
                   },
                   {
                     label: "Verified / In Delivery",
@@ -134,8 +139,8 @@ export default function SellerDashboard() {
               loading={loading}
               pipeline={[
                 { label: "Needs Video", count: offlineEmpty ? "—" : v(needsVideoParcels.length), icon: "video", tone: "orange", to: "/seller/parcels?status=NEEDS_VIDEO" },
-                { label: "Under Review", count: offlineEmpty ? "—" : v(count("VIDEO_SUBMITTED")), icon: "clock", tone: "yellow", to: "/seller/parcels?status=UNDER_VERIFICATION" },
-                { label: "Verified / Delivered", count: offlineEmpty ? "—" : v(count("VERIFIED") + count("DELIVERED")), icon: "circle-check", tone: "green", to: "/seller/parcels?status=VERIFIED" },
+                { label: "Under Review", count: offlineEmpty ? "—" : v(underVerificationCount), icon: "clock", tone: "yellow", to: "/seller/parcels?status=UNDER_VERIFICATION" },
+                { label: "Verified / In Delivery", count: offlineEmpty ? "—" : v(verifiedOrInDelivery), icon: "circle-check", tone: "green", to: "/seller/parcels?status=VERIFIED" },
                 { label: "Failed / Return to Hub", count: offlineEmpty ? "—" : v(returnToHubParcels.length), icon: "triangle-alert", tone: "red", to: "/seller/parcels?status=RETURN_TO_HUB" },
               ]}
             />

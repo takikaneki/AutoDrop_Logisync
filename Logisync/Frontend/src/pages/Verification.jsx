@@ -38,6 +38,7 @@ const PAGE_SIZE = 10;
 const FILTERS = [
   "ALL",
   "VIDEO_SUBMITTED",
+  "VERIFIED",
   "IN_TRANSIT",
   "RETURN_TO_HUB",
 ];
@@ -159,6 +160,7 @@ export default function Verification() {
   const filterLabel = (f) => {
     if (f === "ALL") return "All statuses";
     if (f === "VIDEO_SUBMITTED") return "Under verification";
+    if (f === "VERIFIED") return "Verified";
     if (f === "IN_TRANSIT") return "In Transit";
     if (f === "RETURN_TO_HUB") return "Return to Hub";
     return statusInfo(f).label;
@@ -368,7 +370,7 @@ export default function Verification() {
         </button>
         <button
           type="button"
-          onClick={() => setFilter((prev) => (prev === "IN_TRANSIT" ? "ALL" : "IN_TRANSIT"))}
+          onClick={() => setFilter((prev) => (prev === "VERIFIED" ? "ALL" : "VERIFIED"))}
           className="text-left w-full h-full cursor-pointer focus:outline-none rounded-2xl"
         >
           <StatCard
@@ -377,7 +379,7 @@ export default function Verification() {
             icon="check"
             tone="green"
             interactive
-            active={filter === "IN_TRANSIT"}
+            active={filter === "VERIFIED"}
           />
         </button>
         <button
