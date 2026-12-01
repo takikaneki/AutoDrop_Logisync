@@ -37,9 +37,11 @@ self.addEventListener("push", (event) => {
         tag,
         renotify: true,
         requireInteraction: true,
+        actions: [{ action: "messages", title: "See Messages" }],
         data: {
           type: "duplicate_claim_warning",
           url: reviewUrl,
+          messagesUrl: "/messages",
           alertId,
         },
       })
@@ -76,7 +78,10 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
-  const targetPath = data.url || "/notifications";
+  const targetPath =
+    event.action === "messages"
+      ? data.messagesUrl || "/messages"
+      : data.url || "/notifications";
   const targetUrl = new URL(targetPath, self.location.origin).href;
 
   event.waitUntil(

@@ -76,12 +76,21 @@ export default function NotificationBell() {
     if (fresh.length > 0) {
       const n = fresh[0];
       const cat = classifyNotification(n);
+      const isDup = n.type === "DUPLICATE_CLAIM_WARNING";
       notifyPopup({
         title: n.title,
         message: n.text,
         icon: n.icon || "bell",
         to: n.to || "/notifications",
         category: cat,
+        ...(isDup
+          ? {
+              tone: "warning",
+              actionLabel: "See Messages",
+              actionTo: "/messages",
+              durationMs: 8000,
+            }
+          : {}),
       });
     }
   }, [notifications]);
@@ -182,13 +191,20 @@ export default function NotificationBell() {
             ) : (
               list.map((n) => {
                 const isDup = n.type === "DUPLICATE_CLAIM_WARNING";
-                const isUnresolvedDup = isDup && String(n.alertStatus || "UNRESOLVED") === "UNRESOLVED";
                 return (
-                <button
+                <div
                   key={n.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => openItem(n)}
-                  className={`w-full flex items-start gap-3 px-4 py-3 text-left border-b border-[#f6f6f6] hover:bg-[#fff7f2] dark:border-night-line dark:hover:bg-night-line ${
-                    isUnresolvedDup
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openItem(n);
+                    }
+                  }}
+                  className={`w-full cursor-pointer flex items-start gap-3 px-4 py-3 text-left border-b border-[#f6f6f6] hover:bg-[#fff7f2] dark:border-night-line dark:hover:bg-night-line ${
+                    isDup
                       ? "bg-red-50/75 border-l-4 border-l-red-500 dark:bg-red-950/25"
                       : n.read
                       ? ""
@@ -206,8 +222,8 @@ export default function NotificationBell() {
                     <span className="flex flex-wrap items-center gap-1.5">
                       <strong className="text-[13px] leading-snug">{n.title}</strong>
                       {isDup && (
-                        <span className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase ${isUnresolvedDup ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>
-                          {isUnresolvedDup ? "HIGH" : "Reviewed"}
+                        <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase text-red-700">
+                          Warning
                         </span>
                       )}
                       {isDup && n.attemptCount > 1 && (
@@ -216,13 +232,32 @@ export default function NotificationBell() {
                         </span>
                       )}
                     </span>
-                    <span className="block mt-0.5 text-[12px] truncate text-[#888]">{n.text}</span>
-                    <small className="block mt-1 text-[11px] text-[#aaa]">{timeAgo(n.ts)}</small>
+                    <span className={`block mt-0.5 text-[12px] text-[#888] ${isDup ? "line-clamp-2 whitespace-normal" : "truncate"}`}>
+                      {n.text}
+                    </span>
+                    <span className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <small className="text-[11px] text-[#aaa]">{timeAgo(n.ts)}</small>
+                      {isDup && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            markRead(n.id);
+                            setOpen(false);
+                            navigate("/messages");
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md bg-brand px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-brand-dark"
+                        >
+                          <Icon name="message-circle" className="text-[11px]" />
+                          <span>See Messages</span>
+                        </button>
+                      )}
+                    </span>
                   </span>
                   {!n.read && (
                     <span className="mt-1.5 w-2 h-2 shrink-0 rounded-full bg-brand" />
                   )}
-                </button>
+                </div>
                 );
               })
             )}

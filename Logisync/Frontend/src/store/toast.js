@@ -27,14 +27,26 @@ export function toast(message, type = "success") {
   setTimeout(() => store.set((l) => l.filter((t) => t.id !== id)), 3200);
 }
 
-export function notifyPopup({ title, message, icon = "bell", to = "", category = "parcel" }) {
+export function notifyPopup({
+  title,
+  message,
+  icon = "bell",
+  to = "",
+  category = "parcel",
+  tone = "",
+  actionLabel = "",
+  actionTo = "",
+  durationMs = 4500,
+}) {
   const prefs = getPrefs();
   if (prefs.notificationsEnabled === false) return;
   playNotificationCategorySound(category);
   if (prefs.inAppPopups === false) return;
   const id = Date.now() + Math.random();
-  popupStore.set((l) => [{ id, title, message, icon, to, category }, ...l].slice(0, 3));
-  setTimeout(() => popupStore.set((l) => l.filter((p) => p.id !== id)), 4500);
+  popupStore.set((l) =>
+    [{ id, title, message, icon, to, category, tone, actionLabel, actionTo }, ...l].slice(0, 3)
+  );
+  setTimeout(() => popupStore.set((l) => l.filter((p) => p.id !== id)), durationMs);
 }
 
 export const dismissToast = (id) => store.set((l) => l.filter((t) => t.id !== id));

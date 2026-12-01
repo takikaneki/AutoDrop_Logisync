@@ -164,13 +164,21 @@ export default function Notifications() {
         ) : (
           list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((n) => {
             const isDup = n.type === "DUPLICATE_CLAIM_WARNING";
-            const isUnresolvedDup = isDup && String(n.alertStatus || "UNRESOLVED") === "UNRESOLVED";
             return (
-            <button
+            <div
               key={n.id}
+              role="button"
+              tabIndex={0}
               onClick={() => { markRead(n.id); if (n.to) navigate(n.to); }}
-              className={`w-full flex items-center gap-4 px-5 py-3.5 text-left border-b border-[#edf0f4] last:border-0 hover:bg-[#fff7f2] dark:border-night-line dark:hover:bg-night-head ${
-                isUnresolvedDup
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  markRead(n.id);
+                  if (n.to) navigate(n.to);
+                }
+              }}
+              className={`w-full cursor-pointer flex items-start gap-4 px-5 py-3.5 text-left border-b border-[#edf0f4] last:border-0 hover:bg-[#fff7f2] dark:border-night-line dark:hover:bg-night-head ${
+                isDup
                   ? "bg-red-50/70 border-l-4 border-l-red-500 dark:bg-red-950/20"
                   : n.read
                   ? ""
@@ -178,7 +186,7 @@ export default function Notifications() {
               }`}
             >
               <span
-                className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-[14px] ${
+                className={`mt-0.5 w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-[14px] ${
                   tones[n.tone] || tones.orange
                 }`}
               >
@@ -189,14 +197,8 @@ export default function Notifications() {
                   <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <strong className="truncate text-[14px]">{n.title}</strong>
                     {isDup && (
-                      <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide ${
-                          isUnresolvedDup
-                            ? "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300"
-                            : "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
-                        }`}
-                      >
-                        {isUnresolvedDup ? "High · Unresolved" : n.resolutionLabel || n.alertStatus}
+                      <span className="shrink-0 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                        Warning
                       </span>
                     )}
                     {isDup && n.attemptCount > 1 && (
@@ -207,14 +209,30 @@ export default function Notifications() {
                   </span>
                   <small className="shrink-0 text-[11.5px] text-[#94a3b8]">{timeAgo(n.ts)}</small>
                 </span>
-                <span className="block truncate text-[12.5px] mt-0.5 text-[#64748b] dark:text-[#b8b0a8]">
-                  {compactNotifText(n.text)}
+                <span className={`block text-[12.5px] mt-0.5 text-[#64748b] dark:text-[#b8b0a8] ${isDup ? "whitespace-normal" : "truncate"}`}>
+                  {isDup ? n.text : compactNotifText(n.text)}
                 </span>
+                {isDup && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        markRead(n.id);
+                        navigate("/messages");
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-[12px] font-bold text-white shadow-xs transition hover:bg-brand-dark"
+                    >
+                      <Icon name="message-circle" className="text-[13px]" />
+                      <span>See Messages</span>
+                    </button>
+                  </div>
+                )}
               </span>
               {!n.read && (
-                <span className="w-2.5 h-2.5 rounded-full shrink-0 bg-brand" aria-label="Unread" />
+                <span className="mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 bg-brand" aria-label="Unread" />
               )}
-            </button>
+            </div>
             );
           })
         )}
