@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import StatusBadge from "../StatusBadge.jsx";
 import CoordinatorRthModal from "./CoordinatorRthModal.jsx";
 import QrScanner from "../qr/QrScanner.jsx";
+import Pagination from "../Pagination.jsx";
 import { EmptyState, Modal, TableSkeleton } from "../ui.jsx";
 import {
   CachedDataNotice,
@@ -18,6 +19,7 @@ import { useNetworkResource } from "../../hooks/useNetworkResource.js";
 import { formatDate } from "../../utils/format.js";
 import Icon from "../Icon.jsx";
 
+const PAGE_SIZE = 10;
 const EMPTY_RTH = { pending: [], confirmed: [], counts: { pending: 0, confirmed: 0, total: 0 } };
 
 function getPendingParcelLabel(p) {
@@ -58,12 +60,15 @@ export default function CoordinatorRthSection({ onConfirmed } = {}) {
     { initialData: EMPTY_RTH }
   );
   const [tab, setTab] = useState("pending"); // "pending" | "confirmed"
+  const [page, setPage] = useState(1);
   const [selectedContext, setSelectedContext] = useState(null); // { parcel, scanProofToken, scannedAt }
   const [scannerOpen, setScannerOpen] = useState(false);
   const [verifyingScan, setVerifyingScan] = useState(false);
   const [scanError, setScanError] = useState("");
 
   const list = tab === "pending" ? data.pending : data.confirmed;
+  useEffect(() => setPage(1), [tab]);
+  const visible = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const openScanner = () => {
     setScanError("");
@@ -102,7 +107,7 @@ export default function CoordinatorRthSection({ onConfirmed } = {}) {
   };
 
   return (
-    <section className={`${panel} mb-7 p-6 max-[600px]:p-4`}>
+    <section className={`${panel} mb-7 flex flex-col p-6 max-[820px]:mb-0 max-[820px]:min-h-[calc(100dvh-132px-env(safe-area-inset-bottom))] max-[600px]:p-4`}>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#e5e7eb] pb-4 dark:border-night-line">
         <div>
           <div className="flex items-center gap-2">
@@ -230,7 +235,7 @@ export default function CoordinatorRthSection({ onConfirmed } = {}) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e5e7eb] text-[#334155] dark:divide-night-line dark:text-[#d1c9c2]">
-                {list.map((p) => {
+                {visible.map((p) => {
                   const key = p.parcel_id || p.transaction_number;
                   return (
                     <tr key={key} className="hover:bg-[#f8fafc] dark:hover:bg-night-head/50">
@@ -294,8 +299,8 @@ export default function CoordinatorRthSection({ onConfirmed } = {}) {
           </div>
 
           {/* Mobile Card View (max-[700px]) */}
-          <div className="min-[701px]:hidden space-y-3">
-            {list.map((p) => {
+          <div className="min-[701px]:hidden flex-1 space-y-3">
+            {visible.map((p) => {
               const key = p.parcel_id || p.transaction_number;
               const dateVal =
                 tab === "pending"
@@ -377,6 +382,12 @@ export default function CoordinatorRthSection({ onConfirmed } = {}) {
             })}
           </div>
         </>
+      )}
+
+      {!loading && !offlineEmpty && !(error && list.length === 0) && (
+        <div className="mt-auto pt-3">
+          <Pagination page={page} pageSize={PAGE_SIZE} total={list.length} onPage={setPage} />
+        </div>
       )}
 
       {/* Camera-Only Physical QR Scanner Modal (NO manual entry allowed) */}

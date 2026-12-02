@@ -98,10 +98,6 @@ export default function PortalHeroBanner({ role = "coordinator", pipeline = [], 
           />
           {/* Smooth gradient fade matching WelcomeIntro.jsx */}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white via-white/25 to-transparent max-[760px]:bg-gradient-to-t max-[760px]:from-slate-950/70 max-[760px]:via-transparent dark:from-night-panel dark:via-night-panel/30" />
-          <div className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-slate-950/75 px-3 py-1 text-[11.5px] font-semibold text-white backdrop-blur-sm">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            {cfg.liveText}
-          </div>
         </div>
       </div>
 
