@@ -36,6 +36,16 @@ export default function PortalNotifications() {
   const [tab, setTab] = useState("all");
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [tab]);
+
+  // Redirected here from the bell / a push alert = announcements were viewed.
+  // Mark the visible unread announcements as read after a short moment so they never re-alert.
+  useEffect(() => {
+    if (!syncedOnce) return undefined;
+    const unreadIds = announcements.filter((a) => !a.read).map((a) => a.id);
+    if (!unreadIds.length) return undefined;
+    const t = setTimeout(() => markAllPortalRead(unreadIds), 2500);
+    return () => clearTimeout(t);
+  }, [announcements, syncedOnce]);
   const offlineEmpty = !online && items.length === 0 && !syncedOnce;
   const showCachedNotice = !online && items.length > 0;
 
@@ -57,7 +67,11 @@ export default function PortalNotifications() {
       {showCachedNotice && <CachedDataNotice updatedAt={lastSyncedAt} />}
 
       {/* ANNOUNCEMENTS NG COORDINATOR (laging nasa itaas) */}
-      <AnnouncementsPanel items={announcements} onOpen={(a) => markPortalRead(a.id)} />
+      <AnnouncementsPanel
+        items={announcements}
+        onOpen={(a) => markPortalRead(a.id)}
+        onMarkAll={(list) => markAllPortalRead(list.map((a) => a.id))}
+      />
 
       {/* REGULAR NA NOTIFICATIONS */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

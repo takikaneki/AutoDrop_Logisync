@@ -115,8 +115,8 @@ export default function NotificationMenu({ role, btnClass }) {
             <ul className="max-h-80 overflow-y-auto">
               {announcements.slice(0, 3).map((n) => (
                 <li key={n.id}>
-                  <button onClick={() => go(n)} className="flex w-full gap-3 border-b border-[#ffe3d2] border-l-4 border-l-brand bg-[#fff4ec] px-4 py-3 text-left text-[14px] hover:bg-[#ffede0] dark:border-[#5a4030] dark:bg-[#3f3128] dark:hover:bg-[#4a382c]">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-white">
+                  <button onClick={() => go(n)} className={`flex w-full gap-3 border-b px-4 py-3 text-left text-[14px] ${n.read ? "border-[#f1f1f1] bg-white opacity-80 hover:bg-[#fff3e8] dark:border-night-line dark:bg-night-panel dark:hover:bg-night-line" : "border-[#ffe3d2] border-l-4 border-l-brand bg-[#fff4ec] hover:bg-[#ffede0] dark:border-[#5a4030] dark:bg-[#3f3128] dark:hover:bg-[#4a382c]"}`}>
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${n.read ? "bg-brand-soft text-brand dark:bg-night-head" : "bg-brand text-white"}`}>
                       <Icon name="megaphone" />
                     </span>
                     <span className="min-w-0 flex-1">
