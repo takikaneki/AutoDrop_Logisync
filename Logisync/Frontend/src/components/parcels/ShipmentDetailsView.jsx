@@ -9,7 +9,7 @@ import { btnGhost, btnPrimary, panel } from "../styles.js";
 import StatusBadge from "../StatusBadge.jsx";
 import Icon from "../Icon.jsx";
 import { ActivityListSkeleton, SkeletonBlock } from "../Skeletons.jsx";
-import deliveryJourneyImg from "../../assets/delivery-journey.jpg";
+import DeliveryJourneyScene from "./DeliveryJourneyScene.jsx";
 
 function shortParcelId(id) {
   const str = String(id || "").trim();
@@ -231,37 +231,8 @@ function resolveDeliveryBanner(parcel) {
   };
 }
 
-function DeliveryJourneyIllustration({ compact = false }) {
-  return (
-    <div
-      className="relative overflow-hidden rounded-xl border border-[#efe4d6] bg-[#faf4ec] shadow-xs dark:border-night-line dark:bg-night-head"
-      aria-label="Delivery journey illustration from SPX Hub to Customer"
-    >
-      <div className="relative w-full overflow-hidden">
-        <img
-          src={deliveryJourneyImg}
-          alt="SPX Hub to Rider to Customer delivery route"
-          className={`block w-full object-cover select-none ${
-            compact ? "aspect-[16/9]" : "aspect-[4/3]"
-          } dark:brightness-95`}
-          loading="lazy"
-          draggable={false}
-        />
-        {/* Clean stage pill badges */}
-        <span className="pointer-events-none absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-md border border-[#e7dac8]/90 bg-white/90 px-2 py-0.5 text-[10.5px] font-bold text-[#1e293b] shadow-2xs backdrop-blur-xs">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#c84227]" />
-          SPX Hub
-        </span>
-        <span className="pointer-events-none absolute left-1/2 top-[63%] -translate-x-1/2 inline-flex items-center gap-1 rounded-md border border-[#fed7aa]/90 bg-white/92 px-2 py-0.5 text-[10.5px] font-bold text-[#c2410c] shadow-2xs backdrop-blur-xs">
-          Rider
-        </span>
-        <span className="pointer-events-none absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-md border border-[#e7dac8]/90 bg-white/90 px-2 py-0.5 text-[10.5px] font-bold text-[#1e293b] shadow-2xs backdrop-blur-xs">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#16a34a]" />
-          Customer
-        </span>
-      </div>
-    </div>
-  );
+function DeliveryJourneyIllustration({ parcel, compact = false }) {
+  return <DeliveryJourneyScene parcel={parcel} compact={compact} />;
 }
 
 function SidebarWidgets({ parcel, lifecycleTimestamps = [], compactIllustration = false }) {
@@ -284,7 +255,7 @@ function SidebarWidgets({ parcel, lifecycleTimestamps = [], compactIllustration 
   return (
     <div className="space-y-3">
       {/* A. Decorative Delivery Illustration */}
-      <DeliveryJourneyIllustration compact={compactIllustration} />
+      <DeliveryJourneyIllustration parcel={parcel} compact={compactIllustration} />
 
       {/* B. Single Delivery Status Indicator */}
       <div className={`flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 shadow-sm ${banner.bg}`}>
