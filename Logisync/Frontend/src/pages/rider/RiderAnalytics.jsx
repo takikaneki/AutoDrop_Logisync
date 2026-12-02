@@ -55,7 +55,7 @@ export default function RiderAnalytics() {
   return (
     <div className="min-h-[calc(100dvh-124px)] w-full bg-[#f7f8fb] pb-8 dark:bg-night-bg">
       {/* Sticky Header: Back Arrow Left + Centered Title */}
-      <div className="sticky top-14 z-30 flex h-[52px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-3 backdrop-blur-md dark:border-night-line dark:bg-night-panel/95">
+      <div className="sticky top-0 z-30 flex h-[52px] items-center justify-between border-b border-slate-200/80 bg-white px-3 dark:border-night-line dark:bg-night-panel">
         <button
           type="button"
           onClick={handleBack}

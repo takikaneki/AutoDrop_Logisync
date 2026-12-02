@@ -301,7 +301,7 @@ export default function CoordinatorAnalytics() {
       </div>
 
       {/* Mobile Sticky Header: Back Arrow Left + Centered Title */}
-      <div className="sticky top-14 z-30 flex h-[52px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-3 backdrop-blur-md dark:border-night-line dark:bg-night-panel/95 min-[821px]:hidden">
+      <div className="sticky top-0 z-30 flex h-[52px] items-center justify-between border-b border-slate-200/80 bg-white px-3 dark:border-night-line dark:bg-night-panel min-[821px]:hidden">
         <button
           type="button"
           onClick={handleBack}

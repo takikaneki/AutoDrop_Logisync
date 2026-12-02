@@ -17,7 +17,7 @@ export default function NetworkStatusBanner() {
     <div
       role="status"
       aria-live="polite"
-      className={`sticky top-14 z-40 w-full border-b px-4 py-2.5 text-[13px] transition-colors print:hidden ${
+      className={`sticky top-14 max-[820px]:top-0 z-40 w-full border-b px-4 py-2.5 text-[13px] transition-colors print:hidden ${
         isRestored
           ? "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/90 dark:text-emerald-100"
           : "border-amber-200 bg-[#fffbeb] text-[#78350f] dark:border-amber-800/70 dark:bg-[#2a1f10] dark:text-amber-100"
