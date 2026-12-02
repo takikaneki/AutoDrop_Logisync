@@ -33,7 +33,8 @@ import { listUsers } from "../services/userService.js";
 import { logAction } from "../store/audit.js";
 import { toast } from "../store/toast.js";
 import { getParcelAddress, syncCustomersFromParcels } from "../store/customers.js";
-import { archiveParcel, enrichParcel, restoreParcel } from "../services/parcelService.js";
+import { archiveParcel, enrichParcel, fetchCoordinatorRth, restoreParcel } from "../services/parcelService.js";
+import CoordinatorRthSection from "../components/coordinator/CoordinatorRthSection.jsx";
 import { useNetworkResource } from "../hooks/useNetworkResource.js";
 import {
   CachedDataNotice,
@@ -67,9 +68,9 @@ const STATUS_OPTIONS = [
   "Return to Hub – Pending Confirmation",
   "Return to Hub – Confirmed",
   "Return to Hub",
+  "Pending RTH",
   "Failed Delivery",
   "Rejected",
-  "Failed / Return to Hub",
 ];
 const REPORT_DEFAULTS = { status: "All", seller: "All", rider: "All", from: "", to: "" };
 
@@ -90,13 +91,41 @@ function mapParcel(rawParcel, index) {
   const iso = validDate ? date.toISOString().slice(0, 10) : parcel.iso || "";
 
   let resolvedStatus = getParcelStatus(parcel);
+  const rawStatusUpper = String(rawParcel?.status || parcel.raw_status || parcel.status || "").toUpperCase();
+  const rawDeliveryUpper = String(rawParcel?.delivery_status || parcel.delivery_status || "").toUpperCase();
+  const rawRthUpper = String(rawParcel?.rth_status || parcel.rth_status || "").toUpperCase();
+  const isConfirmedRth =
+    resolvedStatus !== "Rejected" &&
+    (rawRthUpper === "CONFIRMED" ||
+      rawStatusUpper === "RTH_CONFIRMED" ||
+      Boolean(rawParcel?.rth_confirmed_at || parcel.rth_confirmed_at));
+  const isDelivered =
+    resolvedStatus === "Delivered" ||
+    rawStatusUpper === "DELIVERED" ||
+    rawDeliveryUpper === "DELIVERED" ||
+    Boolean(rawParcel?.delivered_at || parcel.delivered_at);
+  const isActivelyRescheduled =
+    rawStatusUpper === "RESCHEDULED" ||
+    (Boolean(parcel.rescheduled) &&
+      rawStatusUpper !== "RETURN_TO_HUB" &&
+      rawStatusUpper !== "RTH_PENDING");
+  const isPendingRth =
+    !isConfirmedRth &&
+    resolvedStatus !== "Rejected" &&
+    !isDelivered &&
+    !isActivelyRescheduled &&
+    (rawStatusUpper === "RETURN_TO_HUB" ||
+      rawStatusUpper === "RTH_PENDING" ||
+      rawRthUpper === "PENDING" ||
+      rawRthUpper === "PENDING_CONFIRMATION" ||
+      rawDeliveryUpper === "RETURN_TO_HUB" ||
+      Boolean(rawParcel?.return_to_hub || parcel.returnToHub));
+
   if (resolvedStatus !== "Rejected") {
-    if (parcel.rth_status === "CONFIRMED" || parcel.status === "RTH_CONFIRMED") {
+    if (isConfirmedRth) {
       resolvedStatus = "Return to Hub – Confirmed";
-    } else if (parcel.rth_status === "PENDING_CONFIRMATION" || parcel.status === "RTH_PENDING") {
+    } else if (isPendingRth) {
       resolvedStatus = "Return to Hub – Pending Confirmation";
-    } else if (parcel.returnToHub) {
-      resolvedStatus = "Return to Hub";
     } else if (parcel.rescheduled && resolvedStatus !== "Delivered") {
       resolvedStatus = "Rescheduled for Delivery";
     }
@@ -125,6 +154,8 @@ function mapParcel(rawParcel, index) {
     rescheduleCount: Number(parcel.rescheduleCount || 0),
     returnToHub: Boolean(parcel.returnToHub),
     returnCoordinated: Boolean(parcel.returnCoordinated),
+    isPendingRth,
+    isConfirmedRth,
     lastFailure: parcel.lastFailure || "",
     attempts: parcel.attempts || [],
     verification: parcel.verification_status || parcel.verification || "Pending",
@@ -153,12 +184,8 @@ const filterReportRows = (parcels, q) =>
       (q.status === "All" ||
         p.status === q.status ||
         (q.status === "In Transit" && (p.status === "In Transit" || p.status === "Rescheduled")) ||
-        (q.status === "Failed / Return to Hub" &&
-          (p.status === "Failed Delivery" ||
-            p.status === "Rejected" ||
-            p.status === "Return to Hub" ||
-            String(p.status || "").startsWith("Return to Hub") ||
-            p.returnToHub))) &&
+        (q.status === "Return to Hub" && p.isConfirmedRth && !p.isPendingRth) ||
+        (q.status === "Pending RTH" && p.isPendingRth)) &&
       (q.seller === "All" || p.seller === q.seller) &&
       (q.rider === "All" || p.rider === q.rider) &&
       (!q.from || (p.iso && p.iso >= q.from)) &&
@@ -208,8 +235,12 @@ export default function Parcels() {
   const history = useReportHistory();
   const [dbUsers, setDbUsers] = useState([]);
 
-  const urlStatus = searchParams.get("status");
-  const initialStatus = STATUS_OPTIONS.includes(urlStatus) ? urlStatus : "All Status";
+  const rawUrlStatus = searchParams.get("status");
+  const normalizedUrlStatus =
+    rawUrlStatus === "Failed / Return to Hub" ? "Return to Hub" : rawUrlStatus;
+  const initialStatus = STATUS_OPTIONS.includes(normalizedUrlStatus)
+    ? normalizedUrlStatus
+    : "All Status";
 
   const {
     data: parcels,
@@ -230,6 +261,25 @@ export default function Parcels() {
       return data.parcels.map(mapParcel);
     },
     { initialData: [] }
+  );
+
+  const {
+    data: rthQueueCounts,
+    loading: rthLoading,
+    reload: reloadRthCounts,
+  } = useNetworkResource(
+    "coordinator-rth-counts",
+    async () => {
+      const res = await fetchCoordinatorRth();
+      if (res?.success) {
+        return {
+          pending: Number(res.counts?.pending ?? res.pending?.length ?? 0),
+          confirmed: Number(res.counts?.confirmed ?? res.confirmed?.length ?? 0),
+        };
+      }
+      return { pending: 0, confirmed: 0 };
+    },
+    { initialData: { pending: 0, confirmed: 0 } }
   );
 
   const [viewMode, setViewMode] = useState("active"); // "active" | "archived"
@@ -409,27 +459,28 @@ export default function Parcels() {
     const result = {
       "In Transit": 0,
       Delivered: 0,
-      "Failed / Return to Hub": 0,
+      "Return to Hub": 0,
+      "Pending RTH": 0,
     };
 
     parcels.forEach((parcel) => {
-      if (parcel.status === "In Transit" || parcel.status === "Rescheduled") {
+      if (parcel.status === "In Transit" || parcel.status === "Rescheduled" || parcel.status === "Rescheduled for Delivery") {
         result["In Transit"] += 1;
       } else if (parcel.status === "Delivered") {
         result.Delivered += 1;
-      } else if (
-        parcel.status === "Failed Delivery" ||
-        parcel.status === "Rejected" ||
-        parcel.status === "Return to Hub" ||
-        String(parcel.status || "").startsWith("Return to Hub") ||
-        parcel.returnToHub
-      ) {
-        result["Failed / Return to Hub"] += 1;
+      } else if (parcel.isConfirmedRth && !parcel.isPendingRth) {
+        result["Return to Hub"] += 1;
+      } else if (parcel.isPendingRth) {
+        result["Pending RTH"] += 1;
       }
     });
 
+    if (!rthLoading && typeof rthQueueCounts?.pending === "number") {
+      result["Pending RTH"] = rthQueueCounts.pending;
+    }
+
     return result;
-  }, [parcels]);
+  }, [parcels, rthLoading, rthQueueCounts]);
 
   const activeDataset = viewMode === "archived" ? archivedParcels : parcels;
   const activeLoading = viewMode === "archived" ? archivedLoading : loading;
@@ -441,10 +492,11 @@ export default function Parcels() {
       (parcel) =>
         (viewMode === "archived" ||
           status === "All Status" ||
-          parcel.status === status ||
-          (status === "Failed Delivery" && (parcel.status === "Failed Delivery" || parcel.status === "Rejected" || parcel.status === "Return to Hub" || String(parcel.status || "").startsWith("Return to Hub") || parcel.returnToHub)) ||
-          (status === "Failed / Return to Hub" && (parcel.status === "Failed Delivery" || parcel.status === "Rejected" || parcel.status === "Return to Hub" || String(parcel.status || "").startsWith("Return to Hub") || parcel.returnToHub)) ||
-          (status === "In Transit" && (parcel.status === "In Transit" || parcel.status === "Rescheduled"))) &&
+          status === "All" ||
+          (status === "Return to Hub" && parcel.isConfirmedRth && !parcel.isPendingRth) ||
+          (status === "Pending RTH" && parcel.isPendingRth) ||
+          (status === "In Transit" && (parcel.status === "In Transit" || parcel.status === "Rescheduled" || parcel.status === "Rescheduled for Delivery")) ||
+          (status !== "Return to Hub" && status !== "Pending RTH" && status !== "In Transit" && parcel.status === status)) &&
         (!query ||
           [
             parcel.id,
@@ -501,9 +553,14 @@ export default function Parcels() {
       tone: "green",
     },
     {
-      label: "Failed / Return to Hub",
+      label: "Return to Hub",
       icon: "undo-2",
       tone: "red",
+    },
+    {
+      label: "Pending RTH",
+      icon: "clock",
+      tone: "yellow",
     },
   ];
 
@@ -597,7 +654,7 @@ export default function Parcels() {
                   active={reportQuery.status !== "All"}
                   className="w-full"
                 >
-                  {["All", "In Transit", "Delivered", "Failed / Return to Hub"].map((s) => (
+                  {["All", "In Transit", "Delivered", "Return to Hub", "Pending RTH"].map((s) => (
                     <option key={s}>{s}</option>
                   ))}
                 </FilterSelect>
@@ -796,13 +853,14 @@ export default function Parcels() {
       <div
         role="tablist"
         aria-label="Filter parcels by status"
-        className={`sticky top-0 z-30 -mx-3.5 -mt-3.5 mb-3 max-[380px]:-mx-2.5 grid grid-cols-4 border-b border-[#eceef2] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] min-[821px]:hidden dark:border-night-line dark:bg-night-panel ${reportOpen ? "print:hidden" : ""}`}
+        className={`sticky top-0 z-30 -mx-3.5 -mt-3.5 mb-3 max-[380px]:-mx-2.5 grid grid-cols-5 border-b border-[#eceef2] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] min-[821px]:hidden dark:border-night-line dark:bg-night-panel ${reportOpen ? "print:hidden" : ""}`}
       >
         {[
           { key: "All Status", label: "All", count: parcels.length },
           { key: "In Transit", label: "In Transit", count: counts["In Transit"] },
           { key: "Delivered", label: "Delivered", count: counts["Delivered"] },
-          { key: "Failed / Return to Hub", label: "Failed", count: counts["Failed / Return to Hub"] },
+          { key: "Return to Hub", label: "RTH", count: counts["Return to Hub"] },
+          { key: "Pending RTH", label: "Pending RTH", count: counts["Pending RTH"] },
         ].map((tab) => {
           const active = status === tab.key || (tab.key === "All Status" && status === "All");
           return (
@@ -852,15 +910,16 @@ export default function Parcels() {
         </button>
       </div>
 
-      {/* DESKTOP SUMMARY CARDS (min-[821px] — 100% unchanged) */}
+      {/* DESKTOP SUMMARY CARDS (min-[821px]) */}
       <div className={`hidden min-[821px]:block ${reportOpen ? "print:hidden" : ""}`}>
-        <StatGrid cols={3}>
+        <StatGrid cols={4}>
           {cards.map((card) => (
             <button
               key={card.label}
               type="button"
               onClick={() => {
-                setStatus(status === card.label ? "All" : card.label);
+                setViewMode("active");
+                setStatus(status === card.label ? "All Status" : card.label);
                 setPage(1);
               }}
               className="text-left w-full h-full cursor-pointer rounded-2xl focus:outline-none"
@@ -878,7 +937,20 @@ export default function Parcels() {
         </StatGrid>
       </div>
 
+      {/* PENDING RTH PHYSICAL VERIFICATION VIEW (Moved from Coordinator Dashboard/Home) */}
+      {viewMode === "active" && status === "Pending RTH" && (
+        <div className={reportOpen ? "print:hidden" : ""}>
+          <CoordinatorRthSection
+            onConfirmed={() => {
+              reloadParcels();
+              reloadRthCounts();
+            }}
+          />
+        </div>
+      )}
+
       {/* PARCEL RECORDS LIST */}
+      {!(viewMode === "active" && status === "Pending RTH") && (
       <section className={`rounded-2xl border border-[#e5e8ee] bg-white shadow-sm dark:border-night-line dark:bg-night-panel p-[26px] max-[600px]:p-4 ${reportOpen ? "print:hidden" : ""}`}>
         <div className="mb-[18px] flex flex-wrap items-center justify-between gap-3">
           <div className="max-[820px]:hidden">
@@ -959,7 +1031,8 @@ export default function Parcels() {
             <option>All Status</option>
             <option>In Transit</option>
             <option>Delivered</option>
-            <option>Failed / Return to Hub</option>
+            <option>Return to Hub</option>
+            <option>Pending RTH</option>
           </FilterSelect>
         </SearchFilterBar>
 
@@ -1213,6 +1286,7 @@ export default function Parcels() {
 
         <Pagination page={page} pageSize={PAGE_SIZE} total={rows.length} onPage={setPage} />
       </section>
+      )}
 
       <ConfirmDialog
         open={Boolean(archiveTarget)}

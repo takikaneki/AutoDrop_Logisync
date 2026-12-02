@@ -28,7 +28,7 @@ function getPendingParcelLabel(p) {
   return `${shopOrSeller}'s Parcel`;
 }
 
-export default function CoordinatorRthSection() {
+export default function CoordinatorRthSection({ onConfirmed } = {}) {
   const {
     data,
     loading,
@@ -452,6 +452,7 @@ export default function CoordinatorRthSection() {
           onClose={() => setSelectedContext(null)}
           onConfirmed={() => {
             loadRth();
+            onConfirmed?.();
           }}
         />
       )}
