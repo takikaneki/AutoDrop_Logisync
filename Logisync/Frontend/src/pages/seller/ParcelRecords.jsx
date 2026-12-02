@@ -173,7 +173,6 @@ export default function ParcelRecords() {
           { key: "RETURN_TO_HUB", label: "Return / Failed", filter: FILTERS[3] },
         ].map((tab) => {
           const active = status === tab.key;
-          const cnt = countOf(tab.filter);
           return (
             <button
               key={tab.key}
@@ -188,15 +187,6 @@ export default function ParcelRecords() {
               }`}
             >
               <span className="whitespace-normal break-words text-center">{tab.label}</span>
-              <span
-                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                  active
-                    ? "bg-brand/10 text-brand dark:bg-brand/20 dark:text-[#fb923c]"
-                    : "bg-slate-100 text-slate-500 dark:bg-night-head dark:text-[#a8a098]"
-                }`}
-              >
-                {loading ? "…" : cnt}
-              </span>
               {active && (
                 <span
                   aria-hidden="true"

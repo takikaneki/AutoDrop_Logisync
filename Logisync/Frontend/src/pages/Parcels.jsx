@@ -823,15 +823,6 @@ export default function Parcels() {
               }`}
             >
               <span className="whitespace-normal break-words text-center">{tab.label}</span>
-              <span
-                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                  active
-                    ? "bg-brand/10 text-brand dark:bg-brand/20 dark:text-[#fb923c]"
-                    : "bg-slate-100 text-slate-500 dark:bg-night-head dark:text-[#a8a098]"
-                }`}
-              >
-                {loading ? "—" : tab.count}
-              </span>
               {active && (
                 <span
                   aria-hidden="true"

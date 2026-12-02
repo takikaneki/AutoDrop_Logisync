@@ -62,7 +62,6 @@ export default function DeliveryTabs({ value, onChange }) {
       >
         {TABS.map((tab) => {
           const active = value === tab.stage;
-          const count = countForStage(mine, tab.stage);
           return (
             <button
               key={tab.stage}
@@ -77,15 +76,6 @@ export default function DeliveryTabs({ value, onChange }) {
               }`}
             >
               <span className="whitespace-normal break-words text-center">{tab.mobileLabel}</span>
-              <span
-                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                  active
-                    ? "bg-brand/10 text-brand dark:bg-brand/20 dark:text-[#fb923c]"
-                    : "bg-slate-100 text-slate-500 dark:bg-night-head dark:text-[#a8a098]"
-                }`}
-              >
-                {count}
-              </span>
               {active && (
                 <span
                   aria-hidden="true"
