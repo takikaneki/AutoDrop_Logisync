@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import LogoutModal from "../LogoutModal.jsx";
 import UserAvatar from "../Avatar.jsx";
 import useClickOutside from "../../hooks/useClickOutside.js";
@@ -15,9 +15,6 @@ const iconBtn =
 
 // Navigation bar for Seller and Rider portals.
 export default function PortalHeader({ role, collapsed = false, mobileOpen = false, onToggleSidebar }) {
-  const { pathname } = useLocation();
-  const homeRoot = toPath(role, "");
-  const isMobileHome = pathname === homeRoot || pathname === `${homeRoot}/`;
   const { dark } = usePrefs();
   const profile = useProfile();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -32,9 +29,7 @@ export default function PortalHeader({ role, collapsed = false, mobileOpen = fal
   return (
     <>
       <header
-        className={`sticky top-0 z-50 h-14 w-full border-b border-[#eee] bg-white px-3 sm:px-6 shadow-sm print:hidden dark:bg-night-panel dark:border-night-line ${
-          isMobileHome ? "" : "max-[820px]:hidden"
-        }`}
+        className="sticky top-0 z-50 h-14 w-full border-b border-[#eee] bg-white px-3 sm:px-6 shadow-sm print:hidden dark:bg-night-panel dark:border-night-line max-[820px]:hidden"
       >
         <div className="flex h-full w-full items-center justify-between gap-2">
           {/* Left Column: Mobile Drawer Toggle & Portal Identity (hidden on mobile <= 820px) */}

@@ -439,17 +439,17 @@ export default function ParcelRecords() {
                   key={p.parcel_id}
                   className="rounded-xl border border-[#eee] bg-[#fcfcfd] p-4 dark:border-night-line dark:bg-night-head"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="block font-mono text-[11px] text-[#999]" title={p.parcel_id}>{shortParcelId(p.parcel_id)}</span>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <strong className="text-[15px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
-                          #{p.transaction_number || shortParcelId(p.parcel_id)}
-                        </strong>
-                        {(p.is_cod || p.payment_method === "COD") && <CodBadge />}
-                      </div>
-                    </div>
-                    <StatusBadge status={p.status} />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="block min-w-0 truncate font-mono text-[11px] text-[#999]" title={p.parcel_id}>{shortParcelId(p.parcel_id)}</span>
+                    <span className="shrink-0 whitespace-nowrap">
+                      <StatusBadge status={p.status} />
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5">
+                    <strong className="min-w-0 break-all text-[15px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
+                      #{p.transaction_number || shortParcelId(p.parcel_id)}
+                    </strong>
+                    {(p.is_cod || p.payment_method === "COD") && <CodBadge />}
                   </div>
                   {p.rescheduled && !p.returnToHub && p.status !== "DELIVERED" && p.scheduledFor && (
                     <p className="mt-2 rounded-lg bg-[#fff8eb] px-2.5 py-1 text-[12px] font-semibold text-[#c98200]">

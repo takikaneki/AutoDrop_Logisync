@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { SPX_LOGO_DATA_URL } from "../../data/spxLogo.js";
 import { useProfile } from "../../store/profile.js";
 import Icon from "../Icon.jsx";
+import NotificationMenu from "../layout/NotificationMenu.jsx";
 import { SkeletonBlock } from "../Skeletons.jsx";
 
 const ROLE_CONFIG = {
@@ -49,8 +50,10 @@ const PIPELINE_TONES = {
 export default function PortalHeroBanner({ role = "coordinator", pipeline = [], loading = false }) {
   const { name } = useProfile();
   const cfg = ROLE_CONFIG[role] || ROLE_CONFIG.coordinator;
+  const showMobileBell = role === "seller" || role === "rider";
 
   return (
+    <div className="relative">
     <section className="overflow-hidden rounded-2xl border border-[#e5e8ee] bg-white shadow-sm dark:border-night-line dark:bg-night-panel">
       <div className="grid grid-cols-[1.35fr_0.95fr] max-[760px]:grid-cols-1">
         {/* Left: Brand Bridge + Greeting + Primary Actions */}
@@ -134,6 +137,14 @@ export default function PortalHeroBanner({ role = "coordinator", pipeline = [], 
         </div>
       )}
     </section>
+
+      {/* Mobile: notifications live on Home only (no top navbar) */}
+      {showMobileBell && (
+        <div className="absolute right-3 top-3 z-20 min-[821px]:hidden print:hidden">
+          <NotificationMenu role={role} />
+        </div>
+      )}
+    </div>
   );
 }
 

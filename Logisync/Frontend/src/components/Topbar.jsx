@@ -122,7 +122,7 @@ export default function Topbar({ title, subtitle, right, actions: actionsProp, c
     return (
       <>
         {!hideMobileTitleBar && (
-          <header className="sticky top-14 z-30 -mx-3.5 -mt-3.5 mb-3.5 max-[380px]:-mx-2.5 flex h-[52px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-3 backdrop-blur-md min-[821px]:hidden print:hidden dark:border-night-line dark:bg-night-panel/95">
+          <header className="sticky top-0 z-30 -mx-3.5 -mt-3.5 mb-3.5 max-[380px]:-mx-2.5 flex h-[52px] items-center justify-between border-b border-slate-200/80 bg-white px-3 min-[821px]:hidden print:hidden dark:border-night-line dark:bg-night-panel">
             {isTopLevelTab ? (
               <span className="h-10 w-10 shrink-0" aria-hidden="true" />
             ) : (
