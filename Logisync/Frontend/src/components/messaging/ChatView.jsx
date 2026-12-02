@@ -287,7 +287,7 @@ export default function ChatView({
   return (
     <div className="min-w-0">
       {!online && hasLoadedData && <CachedDataNotice updatedAt={cachedAt} />}
-      <div className={`grid w-full min-w-0 max-w-full grid-cols-1 h-[calc(100dvh-92px)] min-h-[520px] max-[820px]:h-[calc(100dvh-78px-env(safe-area-inset-bottom))] max-[820px]:min-h-[320px] max-[820px]:-mb-12 overflow-hidden rounded-2xl border ${directMode ? "" : "md:grid-cols-[210px_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)]"} ${surface}`}>
+      <div className={`grid w-full min-w-0 max-w-full grid-cols-1 h-[calc(100dvh-92px)] min-h-[520px] max-[820px]:fixed max-[820px]:inset-x-0 max-[820px]:top-0 max-[820px]:bottom-[calc(64px+env(safe-area-inset-bottom))] max-[820px]:z-20 max-[820px]:h-auto max-[820px]:min-h-0 max-[820px]:rounded-none max-[820px]:border-0 overflow-hidden rounded-2xl border ${directMode ? "" : "md:grid-cols-[210px_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)]"} ${surface}`}>
       {/* LISTAHAN NG USAPAN */}
       {!directMode && (
         <aside className={`min-w-0 w-full max-w-full min-h-0 flex-col overflow-hidden border-slate-200 dark:border-slate-700 md:border-r ${active ? "hidden md:flex" : "flex"}`}>
@@ -322,7 +322,7 @@ export default function ChatView({
               ariaLabel="Search contacts"
             />
           </div>
-          <ul className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <ul className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden max-[820px]:pb-4">
             {rows.length === 0 && <li className="p-6 text-center text-sm text-slate-500">{coordinatorOnly ? "No coordinator is available right now." : "No contacts available."}</li>}
             {rows.map(({ contact, last, unread }) => (
               <li key={contact.user_id} className="min-w-0 overflow-hidden">

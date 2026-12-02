@@ -96,6 +96,9 @@ export default function DashboardLayout({ role }) {
 
   const isRider = role === "rider";
   const isSeller = role === "seller";
+  const isMobileMessages =
+    (isRider && pathname.startsWith("/rider/messages")) ||
+    (isSeller && pathname.startsWith("/seller/messages"));
   const isEdgeMobile =
     (isRider &&
       (pathname.startsWith("/rider/profile") ||
@@ -104,10 +107,15 @@ export default function DashboardLayout({ role }) {
     (isSeller &&
       (pathname.startsWith("/seller/profile") ||
         pathname.startsWith("/seller/settings") ||
-        pathname.startsWith("/seller/analytics")));
+        pathname.startsWith("/seller/analytics"))) ||
+    isMobileMessages;
 
   return (
-    <div className="flex min-h-screen max-w-[100vw] overflow-x-clip">
+    <div
+      className={`flex min-h-screen max-w-[100vw] overflow-x-clip ${
+        isMobileMessages ? "max-[820px]:h-[100dvh] max-[820px]:min-h-0 max-[820px]:overflow-hidden" : ""
+      }`}
+    >
       <PortalSidebar role={role} collapsed={collapsed} mobileOpen={mobileOpen} onClose={closeMobile} onCloseDesktop={closeDesktop} onToggleSidebar={toggleSidebar} />
       <div className="flex min-w-0 flex-1 flex-col">
         <PortalHeader role={role} collapsed={collapsed} mobileOpen={mobileOpen} onToggleSidebar={toggleSidebar} />

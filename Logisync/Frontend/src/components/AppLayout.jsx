@@ -73,13 +73,19 @@ export default function AppLayout() {
     return () => window.removeEventListener("keydown", onKey);
   }, [navigate, closeMobile]);
 
+  const isMobileMessages = pathname.startsWith("/messages");
   const isEdgeMobile =
     pathname.startsWith("/profile") ||
     pathname.startsWith("/settings") ||
-    pathname.startsWith("/analytics");
+    pathname.startsWith("/analytics") ||
+    isMobileMessages;
 
   return (
-    <div className="flex min-h-screen max-w-[100vw] overflow-x-clip">
+    <div
+      className={`flex min-h-screen max-w-[100vw] overflow-x-clip ${
+        isMobileMessages ? "max-[820px]:h-[100dvh] max-[820px]:min-h-0 max-[820px]:overflow-hidden" : ""
+      }`}
+    >
       <Sidebar
         collapsed={collapsed}
         mobileOpen={mobileOpen}
