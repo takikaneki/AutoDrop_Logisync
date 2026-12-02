@@ -40,9 +40,16 @@ const FILTERS = [
   "ALL",
   "VIDEO_SUBMITTED",
   "VERIFIED",
-  "IN_TRANSIT",
-  "RETURN_TO_HUB",
+  "REJECTED",
 ];
+
+function isVerificationFailedParcel(p) {
+  if (!p) return false;
+  return (
+    String(p.status || "").toUpperCase() === "REJECTED" ||
+    String(p.verification_status || "").toUpperCase() === "REJECTED"
+  );
+}
 
 function isReturnToHubParcel(p) {
   if (!p) return false;
@@ -160,31 +167,30 @@ export default function Verification() {
     { initialData: [] }
   );
 
-  const count = (s) => parcels.filter((p) => p.status === s).length;
-  const discreetPendingCount = parcels.filter(
-    (p) => Boolean(p.discrete_item) && (p.discreet_status || "PENDING_REVIEW") === "PENDING_REVIEW"
-  ).length;
-  const returnToHubCount = parcels.filter(isReturnToHubParcel).length;
+  const verificationParcels = useMemo(
+    () => parcels.filter((p) => !isReturnToHubParcel(p)),
+    [parcels]
+  );
+
+  const count = (s) => verificationParcels.filter((p) => p.status === s).length;
+  const failedStayAtHubCount = verificationParcels.filter(isVerificationFailedParcel).length;
 
   const filterLabel = (f) => {
     if (f === "ALL") return "All statuses";
     if (f === "VIDEO_SUBMITTED") return "Under verification";
     if (f === "VERIFIED") return "Verified";
-    if (f === "IN_TRANSIT") return "In Transit";
-    if (f === "RETURN_TO_HUB") return "Return to Hub";
+    if (f === "REJECTED") return "Failed / Stay at Hub";
     return statusInfo(f).label;
   };
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return parcels.filter((p) => {
+    return verificationParcels.filter((p) => {
       const matchesFilter =
         filter === "ALL"
           ? true
-          : filter === "IN_TRANSIT"
-          ? ["VERIFIED", "OUT_FOR_DELIVERY", "RESCHEDULED"].includes(p.status) && !isReturnToHubParcel(p)
-          : filter === "RETURN_TO_HUB"
-          ? isReturnToHubParcel(p)
+          : filter === "REJECTED"
+          ? isVerificationFailedParcel(p)
           : p.status === filter;
 
       if (!matchesFilter) return false;
@@ -198,7 +204,7 @@ export default function Verification() {
         p.contents,
       ].some((v) => String(v || "").toLowerCase().includes(q));
     });
-  }, [parcels, filter, search]);
+  }, [verificationParcels, filter, search]);
 
   useEffect(() => setPage(1), [filter, search]);
   const visible = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -417,16 +423,16 @@ export default function Verification() {
         </button>
         <button
           type="button"
-          onClick={() => setFilter((prev) => (prev === "RETURN_TO_HUB" ? "ALL" : "RETURN_TO_HUB"))}
+          onClick={() => setFilter((prev) => (prev === "REJECTED" ? "ALL" : "REJECTED"))}
           className="text-left w-full h-full cursor-pointer focus:outline-none rounded-2xl"
         >
           <StatCard
-            label="Return to Hub"
-            value={loading ? "…" : returnToHubCount}
-            icon="undo-2"
+            label="Failed / Stay at Hub"
+            value={loading ? "…" : failedStayAtHubCount}
+            icon="circle-x"
             tone="red"
             interactive
-            active={filter === "RETURN_TO_HUB"}
+            active={filter === "REJECTED"}
           />
         </button>
       </StatGrid>
@@ -536,7 +542,12 @@ export default function Verification() {
                       discreetStatus={r.discreet_status}
                     />
                   </td>
-                  <td className={td}><StatusBadge status={r.status} /></td>
+                  <td className={td}>
+                    <StatusBadge
+                      status={r.status}
+                      label={isVerificationFailedParcel(r) ? "Failed / Stay at Hub" : undefined}
+                    />
+                  </td>
                   <td className={`${td} whitespace-nowrap text-[#999]`}>{formatDate(r.updated_at)}</td>
                   <td className={`${td} text-right`}><button className={btnGhost} onClick={() => review(r)}>Review</button></td>
                 </tr>
@@ -554,15 +565,18 @@ export default function Verification() {
           )}
           {!loading && !offlineEmpty && visible.map((r) => (
             <article key={r.parcel_id} className="rounded-xl border border-[#eee] bg-[#fcfcfd] p-4 dark:border-night-line dark:bg-night-head">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className="block font-mono text-[11px] text-[#999]">{r.parcel_id}</span>
-                  <strong className="text-[15px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
-                    #{r.transaction_number || r.parcel_id}
-                  </strong>
-                </div>
-                <StatusBadge status={r.status} />
+              <div className="flex items-center justify-between gap-2">
+                <span className="block min-w-0 truncate font-mono text-[11px] text-[#999]">{r.parcel_id}</span>
+                <span className="shrink-0 whitespace-nowrap text-right">
+                  <StatusBadge
+                    status={r.status}
+                    label={isVerificationFailedParcel(r) ? "Failed / Stay at Hub" : undefined}
+                  />
+                </span>
               </div>
+              <strong className="mt-0.5 block min-w-0 break-all text-[15px] font-bold text-[#27364f] dark:text-[#f1eeeb]">
+                #{r.transaction_number || r.parcel_id}
+              </strong>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <DiscreetStatusBadge
                   discreteItem={r.discrete_item}
