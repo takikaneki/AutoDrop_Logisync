@@ -1469,26 +1469,28 @@ export default function Parcels() {
                 onClick={() => navigate(`/parcels/${encodeURIComponent(parcel.parcelId)}`)}
                 className="cursor-pointer rounded-xl border border-[#eee] bg-[#fcfcfd] p-4 transition active:scale-[0.99] dark:border-night-line dark:bg-night-head"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <Link
-                      to={`/parcels/${encodeURIComponent(parcel.parcelId)}`}
-                      onClick={(e) => e.stopPropagation()}
-                      className="whitespace-nowrap text-[15px] font-bold text-brand hover:underline"
-                    >
-                      {parcel.id}
-                    </Link>
-                    {parcel.isCod && <CodBadge />}
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Link
+                        to={`/parcels/${encodeURIComponent(parcel.parcelId)}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="whitespace-nowrap text-[15px] font-bold text-brand hover:underline"
+                      >
+                        {parcel.id}
+                      </Link>
+                      {parcel.isCod && <CodBadge />}
+                    </div>
+                    {parcel.transactionNumber !== "—" && (
+                      <span className="mt-0.5 block break-all font-mono text-[11.5px] text-[#999]">
+                        Txn #{parcel.transactionNumber}
+                      </span>
+                    )}
                   </div>
-                  <div className="min-w-0 text-right leading-tight">
-                    <StatusBadge status={parcel.status} icon={statusIcons[parcel.status]} />
+                  <div className="max-w-[52%] shrink-0 text-right">
+                    <StatusBadge status={parcel.status} icon={statusIcons[parcel.status]} wrap />
                   </div>
                 </div>
-                {parcel.transactionNumber !== "—" && (
-                  <span className="mt-0.5 block break-all font-mono text-[11.5px] text-[#999]">
-                    Txn #{parcel.transactionNumber}
-                  </span>
-                )}
 
                 {parcel.rescheduled && !parcel.returnToHub && parcel.scheduledFor && (
                   <p className="mt-2 text-[12px] font-semibold text-[#b45309] dark:text-[#fcd34d]">

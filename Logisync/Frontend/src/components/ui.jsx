@@ -52,15 +52,15 @@ export function CodBadge({ className = "" }) {
   );
 }
 
-export function StatusBadge({ status, icon }) {
+export function StatusBadge({ status, icon, wrap = false }) {
   return (
     <span
-      className={`inline-flex items-center justify-end gap-1.5 text-[12px] font-bold leading-snug ${
+      className={`inline-flex ${wrap ? "items-start text-right" : "items-center"} justify-end gap-1.5 text-[12px] font-bold leading-snug ${
         badgeTones[status] || "text-slate-600 dark:text-slate-300"
       }`}
     >
-      {icon && <Icon name={icon} className="h-3.5 w-3.5 shrink-0" />}
-      <span className="whitespace-nowrap">{status}</span>
+      {icon && <Icon name={icon} className={`h-3.5 w-3.5 shrink-0 ${wrap ? "mt-0.5" : ""}`} />}
+      <span className={wrap ? "whitespace-normal break-words" : "whitespace-nowrap"}>{status}</span>
     </span>
   );
 }
