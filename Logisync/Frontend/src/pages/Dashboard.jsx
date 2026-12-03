@@ -124,11 +124,10 @@ export default function Dashboard() {
   const verificationRate = real.length ? `${Math.round((verifiedTotal / real.length) * 100)}%` : "0%";
 
   const actionQueue = useMemo(() => {
-    return real
+    const needsVerification = real
       .filter((p) => p.status === "VIDEO_SUBMITTED")
-      .slice(0, 5)
       .map((p) => ({
-        id: p.parcel_id,
+        id: `verif-${p.parcel_id}`,
         title: p.transaction_number || p.parcel_id,
         subtitle: `${p.seller_name || p.seller || "Seller"} · Needs verification`,
         meta: formatDate(p.created_at),
@@ -136,6 +135,31 @@ export default function Dashboard() {
         tone: "warn",
         to: `/verification?txn=${encodeURIComponent(p.transaction_number || p.parcel_id)}`,
       }));
+
+    const pendingRth = real
+      .filter((p) => {
+        const rth = String(p.rth_status || "").toUpperCase();
+        const st = String(p.status || "").toUpperCase();
+        if (st === "REJECTED" || rth === "CONFIRMED" || st === "RTH_CONFIRMED") return false;
+        return (
+          rth === "PENDING" ||
+          rth === "PENDING_CONFIRMATION" ||
+          st === "RTH_PENDING" ||
+          st === "RETURN_TO_HUB" ||
+          Boolean(p.returnToHub || p.return_to_hub)
+        );
+      })
+      .map((p) => ({
+        id: `rth-${p.parcel_id}`,
+        title: p.transaction_number || p.parcel_id,
+        subtitle: `${p.seller_name || p.seller || "Seller"} · Pending RTH confirmation`,
+        meta: formatDate(p.updated_at || p.created_at),
+        icon: "undo-2",
+        tone: "danger",
+        to: `/parcels/${encodeURIComponent(p.parcel_id)}`,
+      }));
+
+    return [...needsVerification, ...pendingRth].slice(0, 5);
   }, [real]);
 
   const miniBars = useMemo(() => {
@@ -227,26 +251,25 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="hidden min-[821px]:grid">
-          <DashboardRightRail
-            variant="slate"
-            loading={loadingStats}
-            tasksTitle="Action Queue"
-            seeAllTo="/verification"
-            tasks={actionQueue}
-            emptyText={
-              offlineEmpty
-                ? "Action queue is unavailable while offline."
-                : "No pending verification proofs right now."
-            }
-            summary={{
-              label: "Verification Rate",
-              value: offlineEmpty ? "—" : loadingStats ? "…" : verificationRate,
-              sublabel: offlineEmpty ? "Offline" : `${v(verifiedTotal)} of ${v(real.length)} cleared`,
-              bars: miniBars,
-            }}
-          />
-        </div>
+        <DashboardRightRail
+          variant="slate"
+          loading={loadingStats}
+          tasksTitle="Action Needed"
+          seeAllTo="/verification"
+          tasks={actionQueue}
+          emptyText={
+            offlineEmpty
+              ? "Action items are unavailable while offline."
+              : "No pending verification or return-to-hub actions right now."
+          }
+          hideSummaryOnMobile
+          summary={{
+            label: "Verification Rate",
+            value: offlineEmpty ? "—" : loadingStats ? "…" : verificationRate,
+            sublabel: offlineEmpty ? "Offline" : `${v(verifiedTotal)} of ${v(real.length)} cleared`,
+            bars: miniBars,
+          }}
+        />
       </section>
 
       {/* 2. ANALYTICS */}
