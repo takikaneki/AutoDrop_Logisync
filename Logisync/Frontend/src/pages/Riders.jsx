@@ -234,23 +234,27 @@ export default function Riders() {
           (p.rider_name && p.rider_name.trim().toLowerCase() === String(u.name || "").trim().toLowerCase())
       );
 
-      const transit = mine.filter(
-        (p) =>
-          p.delivery_status === "TO_DELIVER" ||
-          p.status === "OUT_FOR_DELIVERY" ||
-          p.status === "RESCHEDULED"
-      ).length;
+      const isDeliveredParcel = (p) =>
+        p.status === "DELIVERED" || (p.delivery_status === "DELIVERED" && !p.return_to_hub && !p.returnToHub);
 
-      const delivered = mine.filter(
-        (p) => p.delivery_status === "DELIVERED" || p.status === "DELIVERED"
-      ).length;
-
-      const failed = mine.filter(
-        (p) =>
-          p.delivery_status === "FAILED" ||
+      const isFailedOrRthParcel = (p) =>
+        !isDeliveredParcel(p) &&
+        (p.delivery_status === "FAILED" ||
           p.status === "DELIVERY_FAILED" ||
           p.status === "RETURN_TO_HUB" ||
-          p.returnToHub
+          p.status === "RTH_PENDING" ||
+          p.status === "RTH_CONFIRMED" ||
+          Boolean(p.return_to_hub || p.returnToHub));
+
+      const delivered = mine.filter(isDeliveredParcel).length;
+      const failed = mine.filter(isFailedOrRthParcel).length;
+      const transit = mine.filter(
+        (p) =>
+          !isDeliveredParcel(p) &&
+          !isFailedOrRthParcel(p) &&
+          (p.delivery_status === "TO_DELIVER" ||
+            p.status === "OUT_FOR_DELIVERY" ||
+            p.status === "RESCHEDULED")
       ).length;
 
       const liveStatus =
@@ -819,31 +823,39 @@ export default function Riders() {
             {current.stats.recent.length === 0 ? (
               <p className="mb-4 text-[12.5px] text-[#999]">No parcels assigned to this rider yet.</p>
             ) : (
-              <ul className="mb-4 max-h-40 divide-y divide-[#f1f1f1] overflow-y-auto pr-1 dark:divide-night-line">
+              <ul className="mb-4 max-h-48 space-y-2 overflow-y-auto pr-0.5">
                 {current.stats.recent.map((p) => (
                   <li
                     key={p.parcel_id}
-                    className="flex items-center justify-between gap-2.5 py-2 text-[12.5px]"
+                    className="rounded-xl border border-[#f1f3f7] bg-[#fcfcfd] px-3 py-2.5 text-[12.5px] dark:border-night-line dark:bg-night-head/60"
                   >
-                    <span className="min-w-0 truncate">
+                    <div className="flex items-start justify-between gap-2">
                       <Link
                         to={`/parcels/${encodeURIComponent(p.parcel_id)}`}
                         onClick={() => setViewId(null)}
-                        className="font-bold text-brand hover:underline"
+                        className="min-w-0 break-all font-mono font-bold text-brand hover:underline"
                       >
                         {p.transaction_number || p.parcel_id}
-                      </Link>{" "}
-                      · {p.receiver_name} ({p.contents || "Parcel"})
-                    </span>
-                    <StatusBadge
-                      status={
-                        p.returnToHub
-                          ? "Return to Hub"
-                          : p.rescheduled
-                          ? "Rescheduled"
-                          : getParcelStatus(p)
-                      }
-                    />
+                      </Link>
+                      <span className="shrink-0 text-right">
+                        <StatusBadge
+                          status={
+                            p.return_to_hub || p.returnToHub
+                              ? "Return to Hub"
+                              : p.rescheduled
+                              ? "Rescheduled"
+                              : getParcelStatus(p)
+                          }
+                          wrap
+                        />
+                      </span>
+                    </div>
+                    <p className="mt-1 break-words text-[12px] text-[#64748b] dark:text-[#c7bfb7]">
+                      <strong className="font-semibold text-[#1e293b] dark:text-[#f1eeeb]">
+                        {p.receiver_name || "Recipient"}
+                      </strong>
+                      {p.contents ? ` · ${p.contents}` : ""}
+                    </p>
                   </li>
                 ))}
               </ul>
