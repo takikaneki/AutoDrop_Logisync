@@ -376,32 +376,16 @@ export default function EditParcelModal({ parcel, onClose, onSaved }) {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className={labelCls}>Quantity *</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={999}
-                    className={inputCls}
-                    value={form.quantity}
-                    onChange={(e) => setField("quantity", e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label className={labelCls}>Payment *</label>
-                  <FilterSelect
-                    value={form.payment_method}
-                    onChange={(e) => setField("payment_method", e.target.value)}
-                    icon={null}
-                    fullWidth
-                    inline
-                    ariaLabel="Payment"
-                  >
-                    <option value="NON_COD">Non-COD</option>
-                    <option value="COD">COD</option>
-                  </FilterSelect>
-                </div>
+              <div>
+                <label className={labelCls}>Quantity *</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={999}
+                  className={inputCls}
+                  value={form.quantity}
+                  onChange={(e) => setField("quantity", e.target.value)}
+                />
               </div>
             </div>
 
