@@ -2,7 +2,6 @@ import { useState } from "react";
 import QrScanner from "./QrScanner.jsx";
 import Icon from "../Icon.jsx";
 import {
-  TRANSACTION_NUMBER_FORMAT_HINT,
   isValidTransactionNumber,
   parseTransactionNumber,
 } from "../../utils/qr.js";
@@ -26,9 +25,7 @@ export default function ScanPanel({
     const value = parseTransactionNumber(raw);
     if (!value) return setError("Enter a transaction number first.");
     if (!isValidTransactionNumber(value)) {
-      return setError(
-        `Invalid format ("${value}"). Expected ${TRANSACTION_NUMBER_FORMAT_HINT}.`
-      );
+      return setError("Invalid QR content.");
     }
     setError("");
     onValue(value, source);

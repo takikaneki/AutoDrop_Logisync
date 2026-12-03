@@ -252,7 +252,7 @@ export function validateParcel(values) {
   if (!tx) {
     errors.transaction_number = "Transaction number is required.";
   } else if (!isValidTransactionNumber(tx)) {
-    errors.transaction_number = "Invalid format. Expected PH followed by 10 digits and 1 uppercase letter (e.g. PH1234567890A) or PH followed by 12 digits (e.g. PH123456789012).";
+    errors.transaction_number = "Invalid QR content.";
   }
 
   const name = (values.receiver_name || "").trim();

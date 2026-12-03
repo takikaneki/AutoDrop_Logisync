@@ -855,7 +855,7 @@ export default function CreateParcel() {
       setTxnLookupMessage("");
       setErrors((er) => ({
         ...er,
-        transaction_number: `Invalid format ("${rawTxn}"). Expected PH + 10 digits + 1 uppercase letter (e.g. PH1234567890A) or PH + 12 digits (e.g. PH123456789012).`,
+        transaction_number: "Invalid QR content.",
       }));
       return;
     }
@@ -887,10 +887,10 @@ export default function CreateParcel() {
     }
     if (!isValidTransactionNumber(rawTxn)) {
       setTxnLookupMessage("");
-      setApiError(`Invalid QR code content ("${rawTxn}"). Expected PH + 10 digits + 1 uppercase letter (e.g. PH1234567890A) or PH + 12 digits (e.g. PH123456789012).`);
+      setApiError("Invalid QR content.");
       setErrors((er) => ({
         ...er,
-        transaction_number: `Invalid QR code format ("${rawTxn}"). Expected PH + 10 digits + 1 uppercase letter (e.g. PH1234567890A) or PH + 12 digits (e.g. PH123456789012).`
+        transaction_number: "Invalid QR content.",
       }));
       return;
     }
