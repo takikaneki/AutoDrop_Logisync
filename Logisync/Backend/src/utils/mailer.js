@@ -484,8 +484,25 @@ async function sendContactUsEmail({ name, email, subject = "", message }) {
   }
 }
 
+const DEFAULT_PUBLIC_APP_URL = "https://logisyncapp.site";
+
+/**
+ * Returns the public frontend base URL for email links (account credentials, password reset).
+ * Falls back to https://logisyncapp.site and overrides legacy *.vercel.app URLs.
+ */
+function getPublicAppUrl() {
+  const raw = String(process.env.APP_URL || process.env.FRONTEND_URL || "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (!raw || /vercel\.app/i.test(raw)) {
+    return DEFAULT_PUBLIC_APP_URL;
+  }
+  return raw;
+}
+
 module.exports = {
   escapeHtml,
+  getPublicAppUrl,
   getSmtpConfig,
   getOtpHmacSecret,
   sendMail,

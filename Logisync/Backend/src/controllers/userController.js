@@ -1,7 +1,7 @@
 const bcrypt = require("bcryptjs");
 const { pool, rawPool } = require("../config/database");
 const { logAudit } = require("../utils/audit");
-const { sendAccountCredentialsEmail } = require("../utils/mailer");
+const { getPublicAppUrl, sendAccountCredentialsEmail } = require("../utils/mailer");
 const {
   RECOVERY_PERIOD_DAYS,
   ensureAccountLifecycleSchema,
@@ -15,12 +15,7 @@ const {
 } = require("../utils/shopCategories");
 
 function getLoginUrl() {
-  const appUrl = (
-    process.env.APP_URL ||
-    process.env.FRONTEND_URL ||
-    "http://localhost:5173"
-  ).replace(/\/$/, "");
-  return `${appUrl}/login`;
+  return `${getPublicAppUrl()}/login`;
 }
 
 let userColumnsReady = false;

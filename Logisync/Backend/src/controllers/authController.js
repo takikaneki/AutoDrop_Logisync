@@ -7,6 +7,7 @@ const {
   purgeExpiredDeactivatedAccounts,
 } = require("../utils/accountLifecycle");
 const {
+  getPublicAppUrl,
   sendPasswordResetEmail,
   getOtpHmacSecret,
   generateOtp,
@@ -901,8 +902,7 @@ async function forgotPassword(req, res) {
       [user.user_id, tokenHash, expiresAt]
     );
 
-    const appUrl = (process.env.APP_URL || process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
-    const resetLink = `${appUrl}/login?resetToken=${rawToken}`;
+    const resetLink = `${getPublicAppUrl()}/login?resetToken=${rawToken}`;
 
     await sendPasswordResetEmail({
       to: user.email,
