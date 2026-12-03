@@ -19,30 +19,52 @@ export function resolveJourneyStage(parcel) {
   const s = String(parcel?.status || "").toUpperCase();
   const del = String(parcel?.delivery_status || "").toUpperCase();
   const verif = String(parcel?.verification_status || "").toUpperCase();
+  const rth = String(parcel?.rth_status || "").toUpperCase();
 
   const rthConfirmed =
-    parcel?.rth_status === "CONFIRMED" || s === "RTH_CONFIRMED" || s.includes("RETURN TO HUB – CONFIRMED");
+    rth === "CONFIRMED" ||
+    s === "RTH_CONFIRMED" ||
+    (s.includes("RETURN TO HUB") && s.includes("CONFIRMED"));
   const rthPending =
-    parcel?.rth_status === "PENDING" ||
-    parcel?.rth_status === "PENDING_CONFIRMATION" ||
-    s === "RTH_PENDING" ||
-    s === "RETURN_TO_HUB" ||
-    del === "RETURN_TO_HUB";
+    !rthConfirmed &&
+    (rth === "PENDING" ||
+      rth === "PENDING_CONFIRMATION" ||
+      s === "RTH_PENDING" ||
+      s === "RETURN_TO_HUB" ||
+      s.includes("RETURN TO HUB") ||
+      del === "RETURN_TO_HUB" ||
+      Boolean(parcel?.returnToHub || parcel?.return_to_hub));
   const delivered = s === "DELIVERED" || del === "DELIVERED" || Boolean(parcel?.delivered_at);
   const rejected = s === "REJECTED" || verif === "REJECTED";
   const rescheduled = s === "RESCHEDULED" || del === "RESCHEDULED" || Boolean(parcel?.rescheduled);
   const failed = s === "DELIVERY_FAILED" || del === "FAILED";
   const outForDelivery =
-    s === "OUT_FOR_DELIVERY" || del === "TO_DELIVER" || del === "OUT_FOR_DELIVERY" || Boolean(parcel?.scanned_at);
+    s === "OUT_FOR_DELIVERY" ||
+    s === "IN_TRANSIT" ||
+    del === "TO_DELIVER" ||
+    del === "OUT_FOR_DELIVERY" ||
+    del === "IN_TRANSIT" ||
+    Boolean(parcel?.scanned_at);
   const verified = s === "VERIFIED" || verif === "VERIFIED";
 
   if (delivered) return { progress: 1, label: "Delivered to customer", tone: "success", arrived: true };
-  if (rthConfirmed) return { progress: 0, label: "Returned to SPX Hub", tone: "purple", returning: true };
-  if (rthPending) return { progress: 0.42, label: "Returning to hub", tone: "danger", returning: true };
+  if (rthConfirmed) {
+    return { progress: 0.04, label: "Returned to SPX Hub", tone: "success", returning: true, hubCheck: true };
+  }
+  if (rthPending) {
+    return {
+      progress: 0.24,
+      label: "Returning to SPX Hub",
+      tone: "danger",
+      returning: true,
+      moving: true,
+      hubCheck: true,
+    };
+  }
   if (rejected) return { progress: 0, label: "Rejected at hub", tone: "danger" };
   if (failed) return { progress: 0.5, label: "Delivery attempt failed", tone: "danger" };
-  if (rescheduled) return { progress: 0.32, label: "Rescheduled delivery", tone: "warn" };
-  if (outForDelivery) return { progress: 0.62, label: "Out for delivery", tone: "transit", moving: true };
+  if (rescheduled) return { progress: 0.5, label: "Rescheduled delivery", tone: "warn", moving: true };
+  if (outForDelivery) return { progress: 0.5, label: "Out for delivery", tone: "transit", moving: true };
   if (verified) return { progress: 0.04, label: "Ready for rider pickup", tone: "transit" };
   return { progress: 0, label: "Awaiting verification", tone: "idle" };
 }
@@ -58,9 +80,28 @@ export default function DeliveryJourneyScene({ parcel, compact = false }) {
     const el = pathRef.current;
     if (!el) return;
     const len = el.getTotalLength();
+
+    // When Returning to Hub (pending confirmation), gently animate rider back toward SPX Hub
+    if (stage.returning && stage.moving) {
+      let frameId;
+      const startTime = performance.now();
+      const duration = 3400;
+      const from = 0.58;
+      const to = 0.12;
+      const tick = (now) => {
+        const t = ((now - startTime) % duration) / duration;
+        const p = from - (from - to) * t;
+        const pt = el.getPointAtLength(len * p);
+        setPos({ x: pt.x, y: pt.y });
+        frameId = requestAnimationFrame(tick);
+      };
+      frameId = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(frameId);
+    }
+
     const pt = el.getPointAtLength(len * Math.max(0, Math.min(1, stage.progress)));
     setPos({ x: pt.x, y: pt.y });
-  }, [stage.progress]);
+  }, [stage.progress, stage.returning, stage.moving]);
 
   const chipW = Math.round(stage.label.length * 5.7 + 28);
   const flip = stage.returning ? -1 : 1;
@@ -90,14 +131,16 @@ export default function DeliveryJourneyScene({ parcel, compact = false }) {
             <feDropShadow dx="0" dy="3" stdDeviation="3" floodColor="#7c4a1e" floodOpacity="0.22" />
           </filter>
           <style>{`
-            .dj-dash-${uid}{animation:dj-dash-${uid} 1.4s linear infinite}
-            .dj-bob-${uid}{animation:dj-bob-${uid} 1.1s ease-in-out infinite}
+            .dj-dash-${uid}{animation:dj-dash-${uid} 1.2s linear infinite}
+            .dj-dash-rev-${uid}{animation:dj-dash-rev-${uid} 1.2s linear infinite}
+            .dj-bob-${uid}{animation:dj-bob-${uid} 0.75s ease-in-out infinite}
             .dj-pulse-${uid}{transform-box:fill-box;transform-origin:center;animation:dj-pulse-${uid} 1.8s ease-out infinite}
-            .dj-move-${uid}{transition:transform 1.2s cubic-bezier(.4,0,.2,1)}
-            @keyframes dj-dash-${uid}{to{stroke-dashoffset:-32}}
-            @keyframes dj-bob-${uid}{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.8px)}}
+            .dj-move-${uid}{transition:transform 0.6s cubic-bezier(.4,0,.2,1)}
+            @keyframes dj-dash-${uid}{to{stroke-dashoffset:-36}}
+            @keyframes dj-dash-rev-${uid}{to{stroke-dashoffset:36}}
+            @keyframes dj-bob-${uid}{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
             @keyframes dj-pulse-${uid}{0%{opacity:.55;transform:scale(.6)}100%{opacity:0;transform:scale(2)}}
-            @media (prefers-reduced-motion:reduce){.dj-dash-${uid},.dj-bob-${uid},.dj-pulse-${uid}{animation:none}.dj-move-${uid}{transition:none}}
+            @media (prefers-reduced-motion:reduce){.dj-dash-${uid},.dj-dash-rev-${uid},.dj-bob-${uid},.dj-pulse-${uid}{animation:none}.dj-move-${uid}{transition:none}}
           `}</style>
         </defs>
 
@@ -118,7 +161,13 @@ export default function DeliveryJourneyScene({ parcel, compact = false }) {
           strokeWidth="2.6"
           strokeLinecap="round"
           strokeDasharray="10 8"
-          className={stage.moving ? `dj-dash-${uid}` : undefined}
+          className={
+            stage.moving
+              ? stage.returning
+                ? `dj-dash-rev-${uid}`
+                : `dj-dash-${uid}`
+              : undefined
+          }
         />
 
         {/* Trees */}
@@ -155,6 +204,26 @@ export default function DeliveryJourneyScene({ parcel, compact = false }) {
           </text>
         </g>
 
+        {/* SPX Hub Return Checkmark Pin */}
+        {stage.hubCheck && (
+          <g transform="translate(90 16)">
+            <path
+              d="M0 0c-8 0-14 6-14 13 0 10 14 22 14 22s14-12 14-22c0-7-6-13-14-13z"
+              fill="#16a34a"
+              stroke="#fff"
+              strokeWidth="2"
+            />
+            <path
+              d="M-5 13l3.5 3.5L6 9"
+              fill="none"
+              stroke="#fff"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        )}
+
         {/* Customer house */}
         <g filter={`url(#shadow-${uid})`}>
           <rect x="304" y="216" width="70" height="46" rx="3" fill="#fff4e3" />
@@ -172,29 +241,42 @@ export default function DeliveryJourneyScene({ parcel, compact = false }) {
           <circle key={i} cx={x} cy={y} r="6" fill="#6fb36a" />
         ))}
 
-        {/* Destination pin */}
-        <g transform="translate(339 170)">
-          <path
-            d="M0 0c-8 0-14 6-14 13 0 10 14 22 14 22s14-12 14-22c0-7-6-13-14-13z"
-            fill={stage.arrived ? "#16a34a" : "#f97316"}
-            stroke="#fff"
-            strokeWidth="2"
-          />
-          {stage.arrived ? (
-            <path d="M-5 13l3.5 3.5L6 9" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-          ) : (
-            <circle cx="0" cy="13" r="4.5" fill="#fff" />
-          )}
-        </g>
+        {/* Destination pin (Customer house — hidden when returning to SPX Hub) */}
+        {!stage.hubCheck && (
+          <g transform="translate(339 170)">
+            <path
+              d="M0 0c-8 0-14 6-14 13 0 10 14 22 14 22s14-12 14-22c0-7-6-13-14-13z"
+              fill={stage.arrived ? "#16a34a" : "#f97316"}
+              stroke="#fff"
+              strokeWidth="2"
+            />
+            {stage.arrived ? (
+              <path d="M-5 13l3.5 3.5L6 9" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            ) : (
+              <circle cx="0" cy="13" r="4.5" fill="#fff" />
+            )}
+          </g>
+        )}
 
         {/* Rider */}
-        <g className={`dj-move-${uid}`} style={{ transform: `translate(${pos.x}px, ${pos.y}px)` }}>
+        <g
+          className={stage.returning && stage.moving ? undefined : `dj-move-${uid}`}
+          style={{ transform: `translate(${pos.x}px, ${pos.y}px)` }}
+        >
           {stage.moving && (
             <circle r="14" cy="6" fill="none" stroke={tone.ring} strokeWidth="2" className={`dj-pulse-${uid}`} />
           )}
           <ellipse cx="0" cy="13" rx="17" ry="4" fill="#000" opacity="0.14" />
           <g className={stage.moving ? `dj-bob-${uid}` : undefined}>
             <g transform={`scale(${flip} 1)`}>
+              {/* motion speed lines when riding */}
+              {stage.moving && (
+                <g stroke="#f97316" strokeWidth="1.6" strokeLinecap="round" opacity="0.75">
+                  <line x1="-26" y1="-6" x2="-34" y2="-6" />
+                  <line x1="-24" y1="0" x2="-31" y2="0" />
+                  <line x1="-25" y1="6" x2="-30" y2="6" />
+                </g>
+              )}
               {/* delivery box */}
               <rect x="-21" y="-12" width="15" height="13" rx="2.5" fill="#ee4d2d" />
               <rect x="-21" y="-12" width="15" height="4" rx="2" fill="#c93a1d" />
@@ -221,7 +303,7 @@ export default function DeliveryJourneyScene({ parcel, compact = false }) {
         {/* Labels */}
         <g>
           <rect x="12" y="12" width="64" height="20" rx="6" fill="#fff" opacity="0.94" stroke="#e7dac8" />
-          <circle cx="24" cy="22" r="3.4" fill="#dc4a1d" />
+          <circle cx="24" cy="22" r="3.4" fill={stage.hubCheck ? "#16a34a" : "#dc4a1d"} />
           <text x="32" y="25.6" fontSize="9.5" fontWeight="800" fill="#1e293b">
             SPX Hub
           </text>
