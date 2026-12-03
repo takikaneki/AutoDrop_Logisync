@@ -331,16 +331,16 @@ function SidebarWidgets({ parcel, lifecycleTimestamps = [], compactIllustration 
                 key={item.label}
                 className="flex items-start justify-between gap-2 border-b border-[#f1f4f8] pb-1.5 last:border-b-0 last:pb-0 dark:border-night-line"
               >
-                <dt className="flex items-center gap-1.5 text-[#64748b] dark:text-[#9c948c]">
+                <dt className="flex min-w-0 items-center gap-1.5 text-[#64748b] dark:text-[#9c948c]">
                   <span
                     className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
                       item.done ? "bg-[#29945a]" : "bg-[#cbd5e1] dark:bg-night-line"
                     }`}
                   />
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                 </dt>
                 <dd
-                  className={`text-right font-mono text-[11px] ${
+                  className={`shrink-0 whitespace-nowrap text-right font-mono text-[11px] ${
                     item.done
                       ? "font-semibold text-[#1e293b] dark:text-[#f1eeeb]"
                       : "font-medium text-[#94a3b8] dark:text-[#7c756e]"
@@ -761,17 +761,17 @@ export default function ShipmentDetailsView({
 
                   <dl className="space-y-2.5 text-[13px]">
                     {lifecycleTimestamps.map((item) => (
-                      <div key={item.label} className="flex items-center justify-between gap-4">
-                        <dt className="flex items-center gap-2 text-[#64748b] dark:text-[#9c948c]">
+                      <div key={item.label} className="flex items-center justify-between gap-2">
+                        <dt className="flex min-w-0 items-center gap-2 text-[#64748b] dark:text-[#9c948c]">
                           <span
                             className={`inline-block h-2 w-2 shrink-0 rounded-full ${
                               item.done ? "bg-[#29945a]" : "bg-[#cbd5e1] dark:bg-night-line"
                             }`}
                           />
-                          <span>{item.label}</span>
+                          <span className="truncate">{item.label}</span>
                         </dt>
                         <dd
-                          className={`text-right font-mono ${
+                          className={`shrink-0 whitespace-nowrap text-right font-mono max-[400px]:text-[11.5px] ${
                             item.done
                               ? "font-semibold text-[#1e293b] dark:text-white"
                               : "font-medium text-[#94a3b8] dark:text-[#7c756e]"
