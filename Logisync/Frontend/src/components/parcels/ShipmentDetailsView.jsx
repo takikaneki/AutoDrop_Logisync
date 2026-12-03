@@ -42,9 +42,9 @@ function buildShipmentMilestones({ parcel, videos = [], verificationRecords = []
   const scannedAt = parcel?.scanned_at || parcel?.deliveryRecord?.scannedAt || null;
   const hasRiderScanned = Boolean(
     scannedAt ||
-      isDelivered ||
-      ["OUT_FOR_DELIVERY", "RESCHEDULED", "RETURN_TO_HUB", "RTH_PENDING", "RTH_CONFIRMED", "DELIVERY_FAILED"].includes(s) ||
-      parcel?.delivery_status
+    isDelivered ||
+    ["OUT_FOR_DELIVERY", "RESCHEDULED", "RETURN_TO_HUB", "RTH_PENDING", "RTH_CONFIRMED", "DELIVERY_FAILED"].includes(s) ||
+    parcel?.delivery_status
   );
 
   const steps = [
@@ -58,10 +58,10 @@ function buildShipmentMilestones({ parcel, videos = [], verificationRecords = []
       note: videos[0]?.uploaded_at
         ? formatDate(videos[0].uploaded_at)
         : hasVideo
-        ? formatDate(parcel?.updated_at || parcel?.created_at)
-        : s === "REUPLOAD_REQUESTED"
-        ? "New video requested by coordinator"
-        : "Waiting for video upload",
+          ? formatDate(parcel?.updated_at || parcel?.created_at)
+          : s === "REUPLOAD_REQUESTED"
+            ? "New video requested by coordinator"
+            : "Waiting for video upload",
       state: hasVideo ? "done" : "current",
     },
     {
@@ -74,10 +74,10 @@ function buildShipmentMilestones({ parcel, videos = [], verificationRecords = []
       note: isPostVerify
         ? formatDate(decision?.verified_at || parcel?.scanned_at || parcel?.updated_at)
         : s === "REJECTED"
-        ? decision?.remarks || "Rejected by coordinator"
-        : s === "REUPLOAD_REQUESTED"
-        ? decision?.remarks || "Re-upload requested"
-        : "Pending verification",
+          ? decision?.remarks || "Rejected by coordinator"
+          : s === "REUPLOAD_REQUESTED"
+            ? decision?.remarks || "Re-upload requested"
+            : "Pending verification",
       state: isPostVerify ? "done" : ["REJECTED", "REUPLOAD_REQUESTED"].includes(s) ? "fail" : "todo",
     },
     {
@@ -85,8 +85,8 @@ function buildShipmentMilestones({ parcel, videos = [], verificationRecords = []
       note: hasRiderScanned
         ? formatDate(scannedAt || parcel?.delivered_at || parcel?.updated_at)
         : isPostVerify
-        ? "Waiting for rider scan"
-        : "Pending",
+          ? "Waiting for rider scan"
+          : "Pending",
       state: hasRiderScanned ? "done" : isPostVerify ? "current" : "todo",
     },
     {
@@ -94,12 +94,12 @@ function buildShipmentMilestones({ parcel, videos = [], verificationRecords = []
       note: isDelivered
         ? formatDate(parcel?.delivered_at || parcel?.deliveryRecord?.doneAt || parcel?.updated_at)
         : isFailedDelivery
-        ? parcel?.lastFailure || "Delivery unsuccessful"
-        : parcel?.rescheduled && parcel?.scheduledFor
-        ? `Rescheduled · ${formatDay(parcel.scheduledFor)}`
-        : hasRiderScanned
-        ? "Out for delivery"
-        : "Pending",
+          ? parcel?.lastFailure || "Delivery unsuccessful"
+          : parcel?.rescheduled && parcel?.scheduledFor
+            ? `Rescheduled · ${formatDay(parcel.scheduledFor)}`
+            : hasRiderScanned
+              ? "Out for delivery"
+              : "Pending",
       state: isDelivered ? "done" : isFailedDelivery ? "fail" : hasRiderScanned ? "current" : "todo",
     },
   ];
@@ -118,9 +118,9 @@ function buildLifecycleTimestamps({ parcel, videos = [], verificationRecords = [
   const scannedAt = parcel?.scanned_at || parcel?.deliveryRecord?.scannedAt || null;
   const hasRiderScanned = Boolean(
     scannedAt ||
-      isDelivered ||
-      ["OUT_FOR_DELIVERY", "RESCHEDULED", "RETURN_TO_HUB", "RTH_PENDING", "RTH_CONFIRMED", "DELIVERY_FAILED"].includes(s) ||
-      parcel?.delivery_status
+    isDelivered ||
+    ["OUT_FOR_DELIVERY", "RESCHEDULED", "RETURN_TO_HUB", "RTH_PENDING", "RTH_CONFIRMED", "DELIVERY_FAILED"].includes(s) ||
+    parcel?.delivery_status
   );
   const deliveredAt = parcel?.delivered_at || parcel?.deliveryRecord?.doneAt || (isDelivered ? parcel?.updated_at : null);
 
@@ -135,8 +135,8 @@ function buildLifecycleTimestamps({ parcel, videos = [], verificationRecords = [
       value: videos[0]?.uploaded_at
         ? formatDate(videos[0].uploaded_at)
         : hasVideo
-        ? formatDate(parcel?.created_at)
-        : "Pending",
+          ? formatDate(parcel?.created_at)
+          : "Pending",
       done: Boolean(hasVideo),
     },
     {
@@ -206,8 +206,18 @@ function resolveDeliveryBanner(parcel) {
     };
   }
 
+  if (s === "REJECTED" || String(parcel?.verification_status || "").toUpperCase() === "REJECTED") {
+    return {
+      status: "Rejected",
+      timestamp: formatDate(parcel?.updated_at || parcel?.created_at),
+      bg: "bg-[#fde8e8] border-[#f6c3c3] text-[#9b2c2c] dark:bg-[#9b2c2c]/30 dark:border-[#d94747]/40 dark:text-[#fca5a5]",
+      iconBg: "bg-[#d94747] text-white",
+      icon: "x",
+    };
+  }
+
   if (
-    ["DELIVERY_FAILED", "RETURN_TO_HUB", "REJECTED"].includes(s) ||
+    ["DELIVERY_FAILED", "RETURN_TO_HUB"].includes(s) ||
     delStatus === "FAILED" ||
     parcel?.returnToHub
   ) {
@@ -220,14 +230,70 @@ function resolveDeliveryBanner(parcel) {
     };
   }
 
+  if (s === "RESCHEDULED" || delStatus === "RESCHEDULED" || parcel?.rescheduled) {
+    return {
+      status: "Rescheduled",
+      timestamp: parcel?.scheduledFor
+        ? formatDay(parcel.scheduledFor)
+        : formatDate(parcel?.updated_at || parcel?.created_at),
+      bg: "bg-[#fff2d6] border-[#f5d598] text-[#8a4f00] dark:bg-[#8a4f00]/30 dark:border-[#c98200]/40 dark:text-[#fcd34d]",
+      iconBg: "bg-[#d98218] text-white",
+      icon: "clock",
+    };
+  }
+
+  if (
+    s === "OUT_FOR_DELIVERY" ||
+    s === "IN_TRANSIT" ||
+    delStatus === "TO_DELIVER" ||
+    delStatus === "OUT_FOR_DELIVERY" ||
+    delStatus === "IN_TRANSIT"
+  ) {
+    return {
+      status: "In Transit",
+      timestamp: formatDate(parcel?.scanned_at || parcel?.updated_at || parcel?.created_at),
+      bg: "bg-[#fff3e8] border-[#fed7aa] text-[#9a3412] dark:bg-[#7c2d12]/30 dark:border-[#d9482b]/40 dark:text-[#fed7aa]",
+      iconBg: "bg-[#d9482b] text-white",
+      icon: "truck",
+    };
+  }
+
+  if (s === "VERIFIED" || s === "READY_FOR_DELIVERY") {
+    return {
+      status: "Ready for Delivery",
+      timestamp: formatDate(parcel?.verified_at || parcel?.updated_at || parcel?.created_at),
+      bg: "bg-[#d6f2e2] border-[#b5e4c9] text-[#145a35] dark:bg-[#145a35]/30 dark:border-[#29945a]/40 dark:text-[#8ce9b5]",
+      iconBg: "bg-[#29945a] text-white",
+      icon: "check",
+    };
+  }
+
+  if (s === "VIDEO_SUBMITTED") {
+    return {
+      status: "Waiting for Review",
+      timestamp: formatDate(parcel?.updated_at || parcel?.created_at),
+      bg: "bg-[#fff2d6] border-[#f5d598] text-[#8a4f00] dark:bg-[#8a4f00]/30 dark:border-[#c98200]/40 dark:text-[#fcd34d]",
+      iconBg: "bg-[#d98218] text-white",
+      icon: "clock",
+    };
+  }
+
+  if (s === "REUPLOAD_REQUESTED") {
+    return {
+      status: "Reupload Requested",
+      timestamp: formatDate(parcel?.updated_at || parcel?.created_at),
+      bg: "bg-[#fff3e8] border-[#fed7aa] text-[#9a3412] dark:bg-[#7c2d12]/30 dark:border-[#d9482b]/40 dark:text-[#fed7aa]",
+      iconBg: "bg-[#d9482b] text-white",
+      icon: "video",
+    };
+  }
+
   return {
-    status: "Rescheduled",
-    timestamp: parcel?.scheduledFor
-      ? formatDay(parcel.scheduledFor)
-      : formatDate(parcel?.updated_at || parcel?.created_at),
-    bg: "bg-[#fff2d6] border-[#f5d598] text-[#8a4f00] dark:bg-[#8a4f00]/30 dark:border-[#c98200]/40 dark:text-[#fcd34d]",
-    iconBg: "bg-[#d98218] text-white",
-    icon: "clock",
+    status: "Waiting for Video",
+    timestamp: formatDate(parcel?.updated_at || parcel?.created_at),
+    bg: "bg-[#f1f5f9] border-[#cbd5e1] text-[#334155] dark:bg-night-head dark:border-night-line dark:text-[#e2ddd8]",
+    iconBg: "bg-[#64748b] text-white",
+    icon: "video",
   };
 }
 
@@ -333,18 +399,16 @@ function SidebarWidgets({ parcel, lifecycleTimestamps = [], compactIllustration 
               >
                 <dt className="flex min-w-0 items-center gap-1.5 text-[#64748b] dark:text-[#9c948c]">
                   <span
-                    className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
-                      item.done ? "bg-[#29945a]" : "bg-[#cbd5e1] dark:bg-night-line"
-                    }`}
+                    className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${item.done ? "bg-[#29945a]" : "bg-[#cbd5e1] dark:bg-night-line"
+                      }`}
                   />
                   <span className="truncate">{item.label}</span>
                 </dt>
                 <dd
-                  className={`shrink-0 whitespace-nowrap text-right font-mono text-[11px] ${
-                    item.done
+                  className={`shrink-0 whitespace-nowrap text-right font-mono text-[11px] ${item.done
                       ? "font-semibold text-[#1e293b] dark:text-[#f1eeeb]"
                       : "font-medium text-[#94a3b8] dark:text-[#7c756e]"
-                  }`}
+                    }`}
                 >
                   {item.value}
                 </dd>
@@ -389,7 +453,7 @@ export default function ShipmentDetailsView({
         .then((res) => {
           if (res?.success) setHistoryList(res.history || []);
         })
-        .catch(() => {})
+        .catch(() => { })
         .finally(() => {
           setHistoryLoading(false);
           setHistoryLoaded(true);
@@ -433,16 +497,16 @@ export default function ShipmentDetailsView({
     ? parcel.discreet_status === "APPROVED"
       ? "Yes - Approved by Coordinator"
       : parcel.discreet_status === "REJECTED"
-      ? "Yes - Rejected by Coordinator (Standard handling)"
-      : "Yes - Pending Coordinator Review"
+        ? "Yes - Rejected by Coordinator (Standard handling)"
+        : "Yes - Pending Coordinator Review"
     : "No - Standard handling";
 
   const scheduledDateLabel =
     parcel?.scheduledFor && !parcel?.returnToHub
       ? formatDay(parcel.scheduledFor)
       : parcel?.scheduled_for && !parcel?.return_to_hub
-      ? formatDay(parcel.scheduled_for)
-      : formatDay(parcel?.created_at);
+        ? formatDay(parcel.scheduled_for)
+        : formatDay(parcel?.created_at);
 
   const orderId = deriveOrderId(parcel);
 
@@ -556,11 +620,10 @@ export default function ShipmentDetailsView({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`relative inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap pb-3 text-[12.5px] sm:text-[14px] leading-none font-semibold transition ${
-                    active
+                  className={`relative inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap pb-3 text-[12.5px] sm:text-[14px] leading-none font-semibold transition ${active
                       ? "text-brand after:absolute after:inset-x-0 after:bottom-0 after:h-[2.5px] after:rounded-t-full after:bg-brand"
                       : "text-[#64748b] hover:text-[#1e293b] dark:text-[#9c948c] dark:hover:text-white"
-                  }`}
+                    }`}
                 >
                   {tab.icon && <Icon name={tab.icon} className="text-[12px] sm:text-[13px] max-[390px]:hidden" />}
                   <span>{tab.label}</span>
@@ -586,27 +649,26 @@ export default function ShipmentDetailsView({
                     const circleCls = isDone
                       ? "bg-[#29945a] text-white border-[#29945a]"
                       : isFail
-                      ? "bg-[#d94747] text-white border-[#d94747]"
-                      : isCurrent
-                      ? "bg-[#29945a] text-white border-[#29945a] ring-4 ring-[#29945a]/15"
-                      : "bg-[#e5e7eb] text-[#94a3b8] border-[#d1d5db] dark:bg-night-head dark:border-night-line";
+                        ? "bg-[#d94747] text-white border-[#d94747]"
+                        : isCurrent
+                          ? "bg-[#29945a] text-white border-[#29945a] ring-4 ring-[#29945a]/15"
+                          : "bg-[#e5e7eb] text-[#94a3b8] border-[#d1d5db] dark:bg-night-head dark:border-night-line";
 
                     const icon = isDone
                       ? "check"
                       : isFail
-                      ? "x"
-                      : isCurrent
-                      ? "check"
-                      : "circle";
+                        ? "x"
+                        : isCurrent
+                          ? "check"
+                          : "circle";
 
                     return (
                       <li key={step.label} className="relative flex items-start gap-3.5">
                         {idx < arr.length - 1 && (
                           <span
                             aria-hidden="true"
-                            className={`absolute left-[11px] top-6 h-[calc(100%+4px)] w-[2px] ${
-                              isDone ? "bg-[#29945a]" : "bg-[#e2e8f0] dark:bg-night-line"
-                            }`}
+                            className={`absolute left-[11px] top-6 h-[calc(100%+4px)] w-[2px] ${isDone ? "bg-[#29945a]" : "bg-[#e2e8f0] dark:bg-night-line"
+                              }`}
                           />
                         )}
                         <span
@@ -764,18 +826,16 @@ export default function ShipmentDetailsView({
                       <div key={item.label} className="flex items-center justify-between gap-2">
                         <dt className="flex min-w-0 items-center gap-2 text-[#64748b] dark:text-[#9c948c]">
                           <span
-                            className={`inline-block h-2 w-2 shrink-0 rounded-full ${
-                              item.done ? "bg-[#29945a]" : "bg-[#cbd5e1] dark:bg-night-line"
-                            }`}
+                            className={`inline-block h-2 w-2 shrink-0 rounded-full ${item.done ? "bg-[#29945a]" : "bg-[#cbd5e1] dark:bg-night-line"
+                              }`}
                           />
                           <span className="truncate">{item.label}</span>
                         </dt>
                         <dd
-                          className={`shrink-0 whitespace-nowrap text-right font-mono max-[400px]:text-[11.5px] ${
-                            item.done
+                          className={`shrink-0 whitespace-nowrap text-right font-mono max-[400px]:text-[11.5px] ${item.done
                               ? "font-semibold text-[#1e293b] dark:text-white"
                               : "font-medium text-[#94a3b8] dark:text-[#7c756e]"
-                          }`}
+                            }`}
                         >
                           {item.value}
                         </dd>
@@ -1104,62 +1164,62 @@ export default function ShipmentDetailsView({
 
                 {/* 2. Proof of Delivery Card (hidden for Seller role) */}
                 {!isSeller && (
-                <section className={`${panel} flex flex-col p-5`}>
-                  <h2 className="mb-3.5 text-[15.5px] font-bold text-[#1e293b] dark:text-white">
-                    Proof of Delivery
-                  </h2>
+                  <section className={`${panel} flex flex-col p-5`}>
+                    <h2 className="mb-3.5 text-[15.5px] font-bold text-[#1e293b] dark:text-white">
+                      Proof of Delivery
+                    </h2>
 
-                  <button
-                    type="button"
-                    onClick={handleViewPhoto}
-                    aria-label="Preview Proof of Delivery"
-                    className="group relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-[#e5e7eb] bg-[#e9ecef] text-left focus:outline-none dark:border-night-line"
-                  >
-                    {proofPhotoSrc ? (
-                      <img
-                        src={proofPhotoSrc}
-                        alt="Proof of delivery"
-                        className="h-full w-full object-cover transition group-hover:scale-[1.02]"
-                      />
-                    ) : (
-                      <svg viewBox="0 0 320 200" className="h-full w-full object-cover" aria-hidden="true">
-                        {/* Stylized doorstep parcel proof preview */}
-                        <rect width="320" height="145" fill="#d8dee6" />
-                        <rect x="75" y="15" width="170" height="130" fill="#5b6b79" />
-                        <rect x="92" y="28" width="60" height="52" fill="#485662" />
-                        <rect x="168" y="28" width="60" height="52" fill="#485662" />
-                        <rect y="145" width="320" height="55" fill="#a58262" />
-                        <rect x="88" y="148" width="144" height="24" rx="2" fill="#7d5d3b" />
-                        {/* Parcel box at doorstep */}
-                        <rect x="126" y="102" width="68" height="54" rx="3" fill="#d7a679" stroke="#b38256" strokeWidth="2" />
-                        <rect x="136" y="114" width="24" height="14" rx="1" fill="#fff" opacity="0.85" />
-                      </svg>
-                    )}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={handleViewPhoto}
+                      aria-label="Preview Proof of Delivery"
+                      className="group relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-[#e5e7eb] bg-[#e9ecef] text-left focus:outline-none dark:border-night-line"
+                    >
+                      {proofPhotoSrc ? (
+                        <img
+                          src={proofPhotoSrc}
+                          alt="Proof of delivery"
+                          className="h-full w-full object-cover transition group-hover:scale-[1.02]"
+                        />
+                      ) : (
+                        <svg viewBox="0 0 320 200" className="h-full w-full object-cover" aria-hidden="true">
+                          {/* Stylized doorstep parcel proof preview */}
+                          <rect width="320" height="145" fill="#d8dee6" />
+                          <rect x="75" y="15" width="170" height="130" fill="#5b6b79" />
+                          <rect x="92" y="28" width="60" height="52" fill="#485662" />
+                          <rect x="168" y="28" width="60" height="52" fill="#485662" />
+                          <rect y="145" width="320" height="55" fill="#a58262" />
+                          <rect x="88" y="148" width="144" height="24" rx="2" fill="#7d5d3b" />
+                          {/* Parcel box at doorstep */}
+                          <rect x="126" y="102" width="68" height="54" rx="3" fill="#d7a679" stroke="#b38256" strokeWidth="2" />
+                          <rect x="136" y="114" width="24" height="14" rx="1" fill="#fff" opacity="0.85" />
+                        </svg>
+                      )}
+                    </button>
 
-                  <div className="mt-3.5 space-y-1.5 text-[13px]">
-                    <p className="flex items-center gap-2 font-semibold text-[#1e293b] dark:text-white">
-                      <Icon name="image" className="text-[#64748b]" />
-                      <span className="truncate">
-                        {proofPhotoSrc || isDelivered ? "delivery_proof_photo.jpg" : "delivery_proof_photo.jpg"}
-                      </span>
-                    </p>
-                    <p className="flex items-center gap-2 text-[12px] text-[#64748b] dark:text-[#9c948c]">
-                      <Icon name="clock" />
-                      <span>
-                        {proofTimestamp ? formatDate(proofTimestamp) : "Pending delivery completion"}
-                      </span>
-                    </p>
-                  </div>
+                    <div className="mt-3.5 space-y-1.5 text-[13px]">
+                      <p className="flex items-center gap-2 font-semibold text-[#1e293b] dark:text-white">
+                        <Icon name="image" className="text-[#64748b]" />
+                        <span className="truncate">
+                          {proofPhotoSrc || isDelivered ? "delivery_proof_photo.jpg" : "delivery_proof_photo.jpg"}
+                        </span>
+                      </p>
+                      <p className="flex items-center gap-2 text-[12px] text-[#64748b] dark:text-[#9c948c]">
+                        <Icon name="clock" />
+                        <span>
+                          {proofTimestamp ? formatDate(proofTimestamp) : "Pending delivery completion"}
+                        </span>
+                      </p>
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={handleViewPhoto}
-                    className="mt-4 w-full rounded-xl border border-[#b68a6e] bg-white py-2 text-[13px] font-semibold text-[#2d3748] transition hover:border-brand hover:bg-[#fff8f3] hover:text-brand dark:border-night-line dark:bg-night-head dark:text-white"
-                  >
-                    View Photo
-                  </button>
-                </section>
+                    <button
+                      type="button"
+                      onClick={handleViewPhoto}
+                      className="mt-4 w-full rounded-xl border border-[#b68a6e] bg-white py-2 text-[13px] font-semibold text-[#2d3748] transition hover:border-brand hover:bg-[#fff8f3] hover:text-brand dark:border-night-line dark:bg-night-head dark:text-white"
+                    >
+                      View Photo
+                    </button>
+                  </section>
                 )}
               </div>
             </div>
@@ -1169,9 +1229,8 @@ export default function ShipmentDetailsView({
         {/* COLLAPSIBLE RIGHT SIDEBAR (Desktop >= 1024px) */}
         <aside
           aria-label="Delivery summary sidebar"
-          className={`relative hidden lg:block shrink-0 border-l border-[#eceef2] pl-5 transition-all duration-200 dark:border-night-line ${
-            rightCollapsed ? "w-6 pl-2" : "w-[300px] xl:w-[320px]"
-          }`}
+          className={`relative hidden lg:block shrink-0 border-l border-[#eceef2] pl-5 transition-all duration-200 dark:border-night-line ${rightCollapsed ? "w-6 pl-2" : "w-[300px] xl:w-[320px]"
+            }`}
         >
           <button
             type="button"

@@ -66,7 +66,9 @@ export function resolveJourneyStage(parcel) {
   if (rescheduled) return { progress: 0.5, label: "Rescheduled delivery", tone: "warn", moving: true };
   if (outForDelivery) return { progress: 0.5, label: "Out for delivery", tone: "transit", moving: true };
   if (verified) return { progress: 0.04, label: "Ready for rider pickup", tone: "transit" };
-  return { progress: 0, label: "Awaiting verification", tone: "idle" };
+  if (s === "VIDEO_SUBMITTED") return { progress: 0, label: "Waiting for review at hub", tone: "warn" };
+  if (s === "REUPLOAD_REQUESTED") return { progress: 0, label: "Reupload requested", tone: "transit" };
+  return { progress: 0, label: "Waiting for video at hub", tone: "idle" };
 }
 
 export default function DeliveryJourneyScene({ parcel, compact = false }) {
