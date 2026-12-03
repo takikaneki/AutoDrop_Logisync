@@ -242,13 +242,35 @@ export async function listParcels() {
   return list.map(enrichParcel);
 }
 
-// GET /api/parcels?archived=only -> Coordinator archived completed parcels
+// GET /api/parcels?archived=only -> Coordinator manually archived completed parcels
 export async function listArchivedParcels() {
   const data = await api("/parcels?archived=only");
   if (!data || !Array.isArray(data.parcels)) {
     throw new Error("Invalid archived parcel response from server.");
   }
   return data.parcels.map(enrichParcel);
+}
+
+// GET /api/parcels/coordinator/archive -> Coordinator Monthly Completed Parcel Archive
+// Organizes eligible completed parcels by their actual completion month & year.
+export async function fetchCoordinatorMonthlyArchive({ year, month, type, search } = {}) {
+  const params = new URLSearchParams();
+  if (year && String(year).toLowerCase() !== "all") params.set("year", String(year));
+  if (month && String(month).toLowerCase() !== "all") params.set("month", String(month));
+  if (type && String(type).toLowerCase() !== "all") params.set("type", String(type));
+  if (search && String(search).trim()) params.set("search", String(search).trim());
+  const qs = params.toString();
+  const data = await api(`/parcels/coordinator/archive${qs ? `?${qs}` : ""}`);
+  if (!data || !Array.isArray(data.parcels)) {
+    throw new Error("Invalid monthly archive response from server.");
+  }
+  return {
+    parcels: data.parcels.map(enrichParcel),
+    months: Array.isArray(data.months) ? data.months : [],
+    years: Array.isArray(data.years) ? data.years : [],
+    totalCompleted: Number(data.totalCompleted || 0),
+    currentMonth: data.currentMonth || null,
+  };
 }
 
 // POST /api/parcels/coordinator/:parcelId/archive (Coordinator only — completed records only)

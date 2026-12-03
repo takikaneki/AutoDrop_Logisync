@@ -2700,6 +2700,7 @@ async function listParcels(req, res) {
 
     const params = [];
     const conditions = [];
+    const scope = String(req.query?.scope || "").trim().toLowerCase();
 
     if (!isCoordinator) {
       conditions.push("p.seller_id = ?");
@@ -2707,8 +2708,19 @@ async function listParcels(req, res) {
       conditions.push("COALESCE(p.is_archived, FALSE) = FALSE");
     } else if (archivedMode === "only" || archivedMode === "true") {
       conditions.push("COALESCE(p.is_archived, FALSE) = TRUE");
+      conditions.push(COMPLETED_ELIGIBLE_SQL);
     } else if (archivedMode !== "all") {
       conditions.push("COALESCE(p.is_archived, FALSE) = FALSE");
+      // Keep historical completed records from previous months separate from active parcel monitoring
+      if (scope === "monitoring") {
+        conditions.push(
+          `NOT (
+            ${COMPLETED_ELIGIBLE_SQL}
+            AND TO_CHAR((${COMPLETED_TIMESTAMP_SQL}) AT TIME ZONE 'Asia/Manila', 'YYYY-MM')
+                < TO_CHAR(NOW() AT TIME ZONE 'Asia/Manila', 'YYYY-MM')
+          )`
+        );
+      }
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -5608,40 +5620,268 @@ async function publicTrackParcel(req, res) {
   }
 }
 
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December"
+];
+
+// Single source of truth for Completed Parcel Archive eligibility (SQL)
+// Strictly matches LOGISYNC's terminal completed workflow states:
+//   1. DELIVERED (completed delivery, not rejected, not returned to hub)
+//   2. RTH_CONFIRMED (physically confirmed return to hub, not rejected)
+// Strictly excludes: WAITING_FOR_VIDEO, VIDEO_SUBMITTED, REUPLOAD_REQUESTED, REJECTED,
+// VERIFIED, OUT_FOR_DELIVERY, RESCHEDULED, DELIVERY_FAILED, RETURN_TO_HUB, RTH_PENDING.
+const COMPLETED_ELIGIBLE_SQL = `(
+  UPPER(COALESCE(p.status, '')) <> 'REJECTED'
+  AND UPPER(COALESCE(p.verification_status, '')) <> 'REJECTED'
+  AND (
+    (UPPER(COALESCE(p.status, '')) = 'DELIVERED' AND COALESCE(p.return_to_hub, FALSE) = FALSE)
+    OR (
+      UPPER(COALESCE(p.status, '')) = 'RTH_CONFIRMED'
+      AND (UPPER(COALESCE(p.rth_status, '')) = 'CONFIRMED' OR p.rth_confirmed_at IS NOT NULL)
+    )
+  )
+)`;
+
+// Actual completion timestamp preserving original delivered_at / rth_confirmed_at
+const COMPLETED_TIMESTAMP_SQL = `CASE
+  WHEN UPPER(COALESCE(p.status, '')) = 'DELIVERED'
+       AND UPPER(COALESCE(p.verification_status, '')) <> 'REJECTED'
+       AND COALESCE(p.return_to_hub, FALSE) = FALSE
+    THEN COALESCE(p.delivered_at, p.updated_at, p.created_at)
+  WHEN UPPER(COALESCE(p.status, '')) = 'RTH_CONFIRMED'
+       AND UPPER(COALESCE(p.verification_status, '')) <> 'REJECTED'
+       AND (UPPER(COALESCE(p.rth_status, '')) = 'CONFIRMED' OR p.rth_confirmed_at IS NOT NULL)
+    THEN COALESCE(p.rth_confirmed_at, p.updated_at, p.created_at)
+  ELSE NULL
+END`;
+
 function isCompletedForArchive(parcel) {
   if (!parcel) return false;
   const st = String(parcel.status || "").toUpperCase();
   const verif = String(parcel.verification_status || "").toUpperCase();
-  const deliv = String(parcel.delivery_status || "").toUpperCase();
   const rth = String(parcel.rth_status || "").toUpperCase();
 
   // Rejected, pending, unverified, and ongoing parcels are strictly ineligible
   if (st === "REJECTED" || verif === "REJECTED") return false;
-  if (
-    st === "WAITING_FOR_VIDEO" ||
-    st === "VIDEO_SUBMITTED" ||
-    st === "REUPLOAD_REQUESTED" ||
-    st === "VERIFIED" ||
-    st === "OUT_FOR_DELIVERY" ||
-    st === "RESCHEDULED" ||
-    st === "DELIVERY_FAILED" ||
-    st === "RETURN_TO_HUB" ||
-    st === "RTH_PENDING"
-  ) {
-    // Only allow if explicitly completed via delivered_at / rth_confirmed_at
-    if (deliv === "DELIVERED" || Boolean(parcel.delivered_at)) return true;
-    if (rth === "CONFIRMED" || Boolean(parcel.rth_confirmed_at)) return true;
-    return false;
+
+  if (st === "DELIVERED" && !Boolean(parcel.return_to_hub)) {
+    return true;
   }
 
-  return (
-    st === "DELIVERED" ||
-    deliv === "DELIVERED" ||
-    Boolean(parcel.delivered_at) ||
-    st === "RTH_CONFIRMED" ||
-    rth === "CONFIRMED" ||
-    Boolean(parcel.rth_confirmed_at)
-  );
+  if (st === "RTH_CONFIRMED" && (rth === "CONFIRMED" || Boolean(parcel.rth_confirmed_at))) {
+    return true;
+  }
+
+  return false;
+}
+
+// GET /api/parcels/coordinator/archive (Coordinator only)
+// Monthly Completed Parcel Archive: organizes strictly completed parcels by their actual
+// completion month and year (Asia/Manila timezone) without creating duplicate records or tables.
+async function coordinatorListMonthlyArchive(req, res) {
+  try {
+    if (!req.user || req.user.role !== "coordinator") {
+      return res.status(403).json({
+        success: false,
+        message: "Only Coordinators are authorized to access the Monthly Completed Parcel Archive."
+      });
+    }
+
+    await ensureCustomerSchema();
+
+    const rawYear = req.query?.year;
+    const rawMonth = req.query?.month;
+    const rawType = String(req.query?.type || "all").trim().toLowerCase();
+    const rawSearch = String(req.query?.search || "").trim().slice(0, 120);
+
+    let filterYear = null;
+    if (rawYear !== undefined && rawYear !== null && String(rawYear).trim() !== "" && String(rawYear).toLowerCase() !== "all") {
+      const parsedYear = Number(rawYear);
+      if (!Number.isInteger(parsedYear) || parsedYear < 2000 || parsedYear > 2100) {
+        return res.status(400).json({ success: false, message: "Invalid year filter." });
+      }
+      filterYear = parsedYear;
+    }
+
+    let filterMonth = null;
+    if (rawMonth !== undefined && rawMonth !== null && String(rawMonth).trim() !== "" && String(rawMonth).toLowerCase() !== "all") {
+      const parsedMonth = Number(rawMonth);
+      if (!Number.isInteger(parsedMonth) || parsedMonth < 1 || parsedMonth > 12) {
+        return res.status(400).json({ success: false, message: "Invalid month filter (expected 1-12)." });
+      }
+      filterMonth = parsedMonth;
+    }
+
+    const manilaNow = getManilaDateStr(); // YYYY-MM-DD
+    const currentYear = Number(manilaNow.slice(0, 4));
+    const currentMonth = Number(manilaNow.slice(5, 7));
+    const currentMonthKey = `${currentYear}-${String(currentMonth).padStart(2, "0")}`;
+
+    // 1. Aggregate monthly archive buckets across all eligible completed parcels
+    const { rows: summaryRows } = await rawPool.query(
+      `SELECT
+         EXTRACT(YEAR FROM (${COMPLETED_TIMESTAMP_SQL}) AT TIME ZONE 'Asia/Manila')::int AS year,
+         EXTRACT(MONTH FROM (${COMPLETED_TIMESTAMP_SQL}) AT TIME ZONE 'Asia/Manila')::int AS month,
+         COUNT(*)::int AS total,
+         COUNT(*) FILTER (WHERE UPPER(COALESCE(p.status, '')) = 'DELIVERED')::int AS delivered,
+         COUNT(*) FILTER (WHERE UPPER(COALESCE(p.status, '')) = 'RTH_CONFIRMED')::int AS rth_confirmed
+       FROM parcels p
+       WHERE ${COMPLETED_ELIGIBLE_SQL}
+         AND (${COMPLETED_TIMESTAMP_SQL}) IS NOT NULL
+       GROUP BY 1, 2
+       ORDER BY 1 DESC, 2 DESC`
+    );
+
+    const months = summaryRows.map((row) => {
+      const yr = Number(row.year);
+      const mo = Number(row.month);
+      const key = `${yr}-${String(mo).padStart(2, "0")}`;
+      return {
+        year: yr,
+        month: mo,
+        key,
+        label: `${MONTH_NAMES[mo - 1] || `Month ${mo}`} ${yr}`,
+        total: Number(row.total || 0),
+        delivered: Number(row.delivered || 0),
+        rth_confirmed: Number(row.rth_confirmed || 0),
+        isCurrentMonth: key === currentMonthKey
+      };
+    });
+
+    const years = [...new Set(months.map((m) => m.year))].sort((a, b) => b - a);
+    const totalCompleted = months.reduce((acc, m) => acc + m.total, 0);
+
+    // 2. Fetch filtered completed parcels (preserving original parcel fields and relationships)
+    const whereClauses = [COMPLETED_ELIGIBLE_SQL, `(${COMPLETED_TIMESTAMP_SQL}) IS NOT NULL`];
+    const queryParams = [];
+    let paramIdx = 1;
+
+    if (filterYear !== null) {
+      whereClauses.push(
+        `EXTRACT(YEAR FROM (${COMPLETED_TIMESTAMP_SQL}) AT TIME ZONE 'Asia/Manila')::int = $${paramIdx++}`
+      );
+      queryParams.push(filterYear);
+    }
+
+    if (filterMonth !== null) {
+      whereClauses.push(
+        `EXTRACT(MONTH FROM (${COMPLETED_TIMESTAMP_SQL}) AT TIME ZONE 'Asia/Manila')::int = $${paramIdx++}`
+      );
+      queryParams.push(filterMonth);
+    }
+
+    if (rawType === "delivered") {
+      whereClauses.push(`UPPER(COALESCE(p.status, '')) = 'DELIVERED'`);
+    } else if (rawType === "rth_confirmed") {
+      whereClauses.push(`UPPER(COALESCE(p.status, '')) = 'RTH_CONFIRMED'`);
+    }
+
+    if (rawSearch) {
+      const likePattern = `%${rawSearch}%`;
+      whereClauses.push(
+        `(
+          COALESCE(p.parcel_id, '') ILIKE $${paramIdx}
+          OR COALESCE(p.transaction_number, '') ILIKE $${paramIdx}
+          OR COALESCE(p.receiver_name, '') ILIKE $${paramIdx}
+          OR COALESCE(u.name, '') ILIKE $${paramIdx}
+          OR COALESCE(u.shop_name, '') ILIKE $${paramIdx}
+          OR COALESCE(r.name, '') ILIKE $${paramIdx}
+          OR COALESCE(p.archived_by_name, '') ILIKE $${paramIdx}
+        )`
+      );
+      queryParams.push(likePattern);
+      paramIdx += 1;
+    }
+
+    const { rows: parcelRows } = await rawPool.query(
+      `SELECT p.parcel_id, p.transaction_number, p.seller_id,
+              p.receiver_name,
+              COALESCE(NULLIF(BTRIM(p.receiver_contact), ''), sc.receiver_contact, '') AS receiver_contact,
+              COALESCE(NULLIF(BTRIM(p.receiver_address), ''), sc.receiver_address, '') AS receiver_address,
+              COALESCE(NULLIF(BTRIM(p.receiver_house_number), ''), sc.receiver_house_number, '') AS receiver_house_number,
+              COALESCE(NULLIF(BTRIM(p.receiver_street), ''), sc.receiver_street, '') AS receiver_street,
+              COALESCE(NULLIF(BTRIM(p.receiver_barangay), ''), sc.receiver_barangay, '') AS receiver_barangay,
+              COALESCE(NULLIF(BTRIM(p.receiver_city), ''), sc.receiver_city, '') AS receiver_city,
+              COALESCE(NULLIF(BTRIM(p.receiver_province), ''), sc.receiver_province, '') AS receiver_province,
+              p.contents, p.quantity, p.content_category, p.other_category_description,
+              p.discrete_item, p.discreet_reason, p.discreet_status,
+              p.discreet_review_remarks, p.discreet_reviewed_at,
+              p.declaration_flagged, p.declaration_flag_reason,
+              p.status, p.verification_status,
+              EXISTS (SELECT 1 FROM video_proofs vp WHERE vp.parcel_id = p.parcel_id) AS has_video_proof,
+              p.created_at, p.updated_at,
+              p.rider_id, p.delivery_status, p.delivery_note, p.delivery_proof,
+              p.scheduled_for, p.rescheduled, p.reschedule_count,
+              p.return_to_hub, p.return_to_hub_at, p.return_coordinated, p.return_note,
+              p.rth_status, p.rth_confirmed_at,
+              p.last_failure, p.delivery_attempts, p.scanned_at, p.delivered_at,
+              p.is_cod, p.payment_method,
+              p.delivery_hold, p.delivery_hold_reason, p.delivery_hold_until, p.delivery_hold_at,
+              COALESCE(p.is_archived, FALSE) AS is_archived,
+              p.archived_at, p.archived_by, p.archived_by_name,
+              (${COMPLETED_TIMESTAMP_SQL}) AS completed_at,
+              EXTRACT(YEAR FROM (${COMPLETED_TIMESTAMP_SQL}) AT TIME ZONE 'Asia/Manila')::int AS completion_year,
+              EXTRACT(MONTH FROM (${COMPLETED_TIMESTAMP_SQL}) AT TIME ZONE 'Asia/Manila')::int AS completion_month,
+              TO_CHAR((${COMPLETED_TIMESTAMP_SQL}) AT TIME ZONE 'Asia/Manila', 'YYYY-MM') AS completion_month_key,
+              u.name AS seller_name, u.email AS seller_email, u.seller_code, u.shop_name,
+              r.name AS rider_name, r.phone AS rider_contact,
+              dr.name AS discreet_reviewer_name
+       FROM parcels p
+       JOIN users u ON p.seller_id = u.user_id
+       LEFT JOIN users r ON p.rider_id = r.user_id
+       LEFT JOIN users dr ON p.discreet_reviewed_by = dr.user_id
+       LEFT JOIN seller_customers sc
+         ON sc.seller_id = p.seller_id
+        AND sc.normalized_name = LOWER(REGEXP_REPLACE(BTRIM(COALESCE(p.receiver_name, '')), '\\s+', ' ', 'g'))
+       WHERE ${whereClauses.join(" AND ")}
+       ORDER BY (${COMPLETED_TIMESTAMP_SQL}) DESC NULLS LAST, p.created_at DESC`,
+      queryParams
+    );
+
+    const enrichedParcels = parcelRows.map((row) => {
+      const key = String(row.completion_month_key || "");
+      const isPriorMonth = Boolean(key && key < currentMonthKey);
+      return {
+        ...row,
+        archive_source: row.is_archived
+          ? "manual"
+          : isPriorMonth
+            ? "monthly_rollover"
+            : "current_month_completed"
+      };
+    });
+
+    return res.json({
+      success: true,
+      parcels: enrichedParcels,
+      months,
+      years,
+      totalCompleted,
+      currentMonth: {
+        year: currentYear,
+        month: currentMonth,
+        key: currentMonthKey,
+        label: `${MONTH_NAMES[currentMonth - 1]} ${currentYear}`
+      }
+    });
+  } catch (error) {
+    console.error("coordinatorListMonthlyArchive error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load Monthly Completed Parcel Archive."
+    });
+  }
 }
 
 // POST /api/parcels/coordinator/:parcelId/archive (Coordinator only)
@@ -5873,6 +6113,7 @@ module.exports = {
   coordinatorListRth,
   coordinatorScanVerifyRth,
   coordinatorConfirmRth,
+  coordinatorListMonthlyArchive,
   coordinatorArchiveParcel,
   coordinatorRestoreParcel,
   getParcelHistory

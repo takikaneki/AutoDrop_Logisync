@@ -142,12 +142,10 @@ export default function ParcelDetails() {
   const isCompletedForArchive = Boolean(
     parcel &&
       String(parcel.status || "").toUpperCase() !== "REJECTED" &&
-      (parcel.status === "DELIVERED" ||
-        parcel.delivery_status === "DELIVERED" ||
-        parcel.delivered_at ||
-        parcel.status === "RTH_CONFIRMED" ||
-        parcel.rth_status === "CONFIRMED" ||
-        parcel.rth_confirmed_at)
+      String(parcel.verification_status || "").toUpperCase() !== "REJECTED" &&
+      ((String(parcel.status || "").toUpperCase() === "DELIVERED" && !parcel.return_to_hub) ||
+        (String(parcel.status || "").toUpperCase() === "RTH_CONFIRMED" &&
+          (String(parcel.rth_status || "").toUpperCase() === "CONFIRMED" || Boolean(parcel.rth_confirmed_at))))
   );
 
   const handleToggleArchive = async () => {

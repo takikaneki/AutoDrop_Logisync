@@ -33,7 +33,13 @@ import { listUsers } from "../services/userService.js";
 import { logAction } from "../store/audit.js";
 import { toast } from "../store/toast.js";
 import { getParcelAddress, syncCustomersFromParcels } from "../store/customers.js";
-import { archiveParcel, enrichParcel, fetchCoordinatorRth, restoreParcel } from "../services/parcelService.js";
+import {
+  archiveParcel,
+  enrichParcel,
+  fetchCoordinatorMonthlyArchive,
+  fetchCoordinatorRth,
+  restoreParcel,
+} from "../services/parcelService.js";
 import CoordinatorRthSection from "../components/coordinator/CoordinatorRthSection.jsx";
 import { useNetworkResource } from "../hooks/useNetworkResource.js";
 import {
@@ -60,6 +66,20 @@ const statusIcons = {
 };
 
 const PAGE_SIZE = 10;
+const MONTH_OPTIONS = [
+  [1, "January"],
+  [2, "February"],
+  [3, "March"],
+  [4, "April"],
+  [5, "May"],
+  [6, "June"],
+  [7, "July"],
+  [8, "August"],
+  [9, "September"],
+  [10, "October"],
+  [11, "November"],
+  [12, "December"],
+];
 const STATUS_OPTIONS = [
   "In Transit",
   "Ready for Delivery",
@@ -131,6 +151,14 @@ function mapParcel(rawParcel, index) {
     }
   }
 
+  const completedRaw =
+    parcel.completed_at ||
+    (isDelivered ? parcel.delivered_at || parcel.updated_at : null) ||
+    (isConfirmedRth ? parcel.rth_confirmed_at || parcel.updated_at : null);
+  const completedDateObj = completedRaw ? new Date(completedRaw) : null;
+  const validCompletedDate =
+    completedDateObj && !Number.isNaN(completedDateObj.getTime());
+
   return {
     id: String(parcel.parcel_id ?? parcel.id ?? ""),
     transactionNumber: String(parcel.transaction_number || parcel.id || "—"),
@@ -162,6 +190,19 @@ function mapParcel(rawParcel, index) {
     isArchived: Boolean(parcel.is_archived),
     archivedAt: parcel.archived_at || null,
     archivedByName: parcel.archived_by_name || "",
+    archiveSource: parcel.archive_source || "",
+    completedAt: completedRaw || null,
+    completionYear: Number(parcel.completion_year || 0) || (validCompletedDate ? completedDateObj.getFullYear() : null),
+    completionMonth: Number(parcel.completion_month || 0) || (validCompletedDate ? completedDateObj.getMonth() + 1 : null),
+    completionMonthKey: parcel.completion_month_key || "",
+    completedDateLabel: validCompletedDate
+      ? completedDateObj.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        })
+      : "—",
+    completedTs: validCompletedDate ? completedDateObj.getTime() : validDate ? date.getTime() : index,
     canArchive:
       !Boolean(parcel.is_archived) &&
       (resolvedStatus === "Delivered" || resolvedStatus === "Return to Hub – Confirmed"),
@@ -253,7 +294,7 @@ export default function Parcels() {
   } = useNetworkResource(
     "coordinator-parcels",
     async () => {
-      const data = await api("/parcels");
+      const data = await api("/parcels?scope=monitoring");
       if (!Array.isArray(data.parcels)) {
         throw new Error("Invalid parcel data returned by the server.");
       }
@@ -284,28 +325,50 @@ export default function Parcels() {
 
   const [viewMode, setViewMode] = useState("active"); // "active" | "archived"
   const [archivedParcels, setArchivedParcels] = useState([]);
+  const [archiveMeta, setArchiveMeta] = useState({
+    months: [],
+    years: [],
+    totalCompleted: 0,
+    currentMonth: null,
+  });
+  const [archiveYear, setArchiveYear] = useState("ALL");
+  const [archiveMonth, setArchiveMonth] = useState("ALL");
+  const [archiveType, setArchiveType] = useState("all");
   const [archivedLoading, setArchivedLoading] = useState(false);
+  const [archivedError, setArchivedError] = useState("");
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [restoreTarget, setRestoreTarget] = useState(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
 
-  const loadArchived = async () => {
+  const loadArchived = async (opts = {}) => {
+    const targetYear = opts.year !== undefined ? opts.year : archiveYear;
+    const targetMonth = opts.month !== undefined ? opts.month : archiveMonth;
+    const targetType = opts.type !== undefined ? opts.type : archiveType;
     setArchivedLoading(true);
+    setArchivedError("");
     try {
-      const data = await api("/parcels?archived=only");
-      if (Array.isArray(data?.parcels)) {
-        setArchivedParcels(data.parcels.map(mapParcel));
-      }
-    } catch {
-      /* ignore offline archive fetch */
+      const res = await fetchCoordinatorMonthlyArchive({
+        year: targetYear === "ALL" ? undefined : targetYear,
+        month: targetMonth === "ALL" ? undefined : targetMonth,
+        type: targetType,
+      });
+      setArchivedParcels(res.parcels.map(mapParcel));
+      setArchiveMeta({
+        months: res.months,
+        years: res.years,
+        totalCompleted: res.totalCompleted,
+        currentMonth: res.currentMonth,
+      });
+    } catch (err) {
+      setArchivedError(err?.message || "Unable to load Monthly Completed Parcel Archive.");
     } finally {
       setArchivedLoading(false);
     }
   };
 
   useEffect(() => {
-    loadArchived();
-  }, []);
+    loadArchived({ year: archiveYear, month: archiveMonth, type: archiveType });
+  }, [archiveYear, archiveMonth, archiveType]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleConfirmArchive = async () => {
     if (!archiveTarget) return;
@@ -512,10 +575,11 @@ export default function Parcels() {
     );
 
     const direction = sort.dir === "asc" ? 1 : -1;
+    const effectiveSortKey = viewMode === "archived" && sort.key === "ts" ? "completedTs" : sort.key;
 
     return [...filtered].sort((a, b) => {
-      const first = a[sort.key] ?? "";
-      const second = b[sort.key] ?? "";
+      const first = a[effectiveSortKey] ?? "";
+      const second = b[effectiveSortKey] ?? "";
 
       if (first > second) return direction;
       if (first < second) return -direction;
@@ -892,15 +956,49 @@ export default function Parcels() {
         })}
       </div>
 
-      {/* MOBILE SUBTLE DOCUMENT ICON BUTTON FOR GENERATE REPORT */}
-      <div className="mb-2.5 flex justify-end min-[821px]:hidden print:hidden">
+      {/* MOBILE SUBTLE BAR: Monthly Archive Toggle + Generate Report */}
+      <div className="mb-2.5 flex items-center justify-between gap-2 min-[821px]:hidden print:hidden">
+        <div className="inline-flex items-center rounded-xl border border-[#e5e8ee] bg-white p-0.5 shadow-2xs dark:border-night-line dark:bg-night-panel">
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode("active");
+              setPage(1);
+            }}
+            className={`rounded-lg px-2.5 py-1.5 text-[11.5px] font-bold transition ${
+              viewMode === "active"
+                ? "bg-brand text-white shadow-2xs"
+                : "text-[#64748b] dark:text-[#c7bfb7]"
+            }`}
+          >
+            Active ({parcels.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode("archived");
+              if (status === "Pending RTH") setStatus("All Status");
+              setPage(1);
+              loadArchived();
+            }}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11.5px] font-bold transition ${
+              viewMode === "archived"
+                ? "bg-brand text-white shadow-2xs"
+                : "text-[#64748b] dark:text-[#c7bfb7]"
+            }`}
+          >
+            <Icon name="archive" className="text-[11px]" />
+            <span>Archive ({archiveMeta.totalCompleted})</span>
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={toggleReport}
           aria-expanded={reportOpen}
           aria-label={reportOpen ? "Hide Report" : "Generate Report"}
           title={reportOpen ? "Hide Report" : "Generate Report"}
-          className={`flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95 ${
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition active:scale-95 ${
             reportOpen
               ? "border-brand bg-brand text-white shadow-xs"
               : "border-brand/30 bg-[#fff5ee] text-brand shadow-xs hover:bg-brand hover:text-white dark:border-brand/40 dark:bg-brand/15 dark:text-[#fb923c]"
@@ -953,17 +1051,17 @@ export default function Parcels() {
       {!(viewMode === "active" && status === "Pending RTH") && (
       <section className={`rounded-2xl border border-[#e5e8ee] bg-white shadow-sm dark:border-night-line dark:bg-night-panel p-[26px] max-[600px]:p-4 ${reportOpen ? "print:hidden" : ""}`}>
         <div className="mb-[18px] flex flex-wrap items-center justify-between gap-3">
-          <div className="max-[820px]:hidden">
-            <h2 className="text-[19px] font-bold mb-[5px]">
-              {viewMode === "archived" ? "Archived Completed Parcels" : "Parcel Records"}
+          <div>
+            <h2 className="text-[19px] max-[600px]:text-[16.5px] font-bold mb-[4px]">
+              {viewMode === "archived" ? "Monthly Completed Parcel Archive" : "Parcel Records"}
             </h2>
             <p className="text-xs text-[#999]">
               {viewMode === "archived"
-                ? "Completed records excluded from active monitoring. All parcel details, videos, and audit history remain intact."
+                ? "Completed parcels organized by actual completion month and year. Historical months remain permanently accessible without deleting or duplicating records."
                 : "Search, filter and open a parcel to see its tracking timeline, reschedule history, and proof of delivery."}
             </p>
           </div>
-          <div className="inline-flex items-center rounded-xl border border-[#e5e8ee] bg-[#f8fafc] p-1 dark:border-night-line dark:bg-night-head">
+          <div className="hidden min-[821px]:inline-flex items-center rounded-xl border border-[#e5e8ee] bg-[#f8fafc] p-1 dark:border-night-line dark:bg-night-head">
             <button
               type="button"
               onClick={() => {
@@ -992,49 +1090,199 @@ export default function Parcels() {
               }`}
             >
               <Icon name="archive" className="text-[12px]" />
-              <span>Archived ({archivedParcels.length})</span>
+              <span>Monthly Archive ({archiveMeta.totalCompleted})</span>
             </button>
           </div>
         </div>
 
+        {/* MONTHLY ARCHIVE BUCKET PILLS (Coordinator Monthly Organization) */}
+        {viewMode === "archived" && archiveMeta.months.length > 0 && (
+          <div
+            className="mb-4 flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]"
+            role="tablist"
+            aria-label="Completed archive months"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={archiveYear === "ALL" && archiveMonth === "ALL"}
+              onClick={() => {
+                setArchiveYear("ALL");
+                setArchiveMonth("ALL");
+                setPage(1);
+              }}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[12px] font-bold transition ${
+                archiveYear === "ALL" && archiveMonth === "ALL"
+                  ? "border-brand bg-brand text-white shadow-xs"
+                  : "border-[#e5e8ee] bg-[#f8fafc] text-[#475569] hover:border-brand hover:text-brand dark:border-night-line dark:bg-night-head dark:text-[#d1c9c2]"
+              }`}
+            >
+              <Icon name="calendar-days" className="text-[12px]" />
+              <span>All Months</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10.5px] leading-none ${
+                  archiveYear === "ALL" && archiveMonth === "ALL"
+                    ? "bg-white/20 text-white"
+                    : "bg-white text-[#64748b] dark:bg-night-panel dark:text-[#c7bfb7]"
+                }`}
+              >
+                {archiveMeta.totalCompleted}
+              </span>
+            </button>
+            {archiveMeta.months.map((m) => {
+              const selected =
+                String(archiveYear) === String(m.year) &&
+                String(archiveMonth) === String(m.month);
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => {
+                    setArchiveYear(String(m.year));
+                    setArchiveMonth(String(m.month));
+                    setPage(1);
+                  }}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[12px] font-bold transition ${
+                    selected
+                      ? "border-brand bg-brand text-white shadow-xs"
+                      : "border-[#e5e8ee] bg-[#f8fafc] text-[#475569] hover:border-brand hover:text-brand dark:border-night-line dark:bg-night-head dark:text-[#d1c9c2]"
+                  }`}
+                >
+                  <span>{m.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10.5px] leading-none ${
+                      selected
+                        ? "bg-white/20 text-white"
+                        : "bg-white text-[#64748b] dark:bg-night-panel dark:text-[#c7bfb7]"
+                    }`}
+                  >
+                    {m.total}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {isStaleOffline && <CachedDataNotice updatedAt={cachedAt} />}
 
-        {error && !offlineEmpty && (
+        {viewMode === "active" && error && !offlineEmpty && (
           <div className="mb-4">
             <LoadErrorState compact title="Unable to load parcels" message={error} onRetry={reloadParcels} />
           </div>
         )}
+        {viewMode === "archived" && archivedError && (
+          <div className="mb-4">
+            <LoadErrorState compact title="Unable to load monthly archive" message={archivedError} onRetry={() => loadArchived()} />
+          </div>
+        )}
 
-        <SearchFilterBar
-          className="mb-[18px]"
-          hasActiveFilters={Boolean(search.trim() || status !== "All Status")}
-          onReset={() => {
-            setSearch("");
-            setStatus("All Status");
-            setPage(1);
-          }}
-        >
-          <SearchInput
-            value={search}
-            onChange={reset(setSearch)}
-            placeholder="Search parcel ID, transaction no., seller, recipient or rider..."
-            ariaLabel="Search parcels"
-          />
-          <FilterSelect
-            value={status}
-            onChange={reset(setStatus)}
-            ariaLabel="Filter by status"
-            icon="filter"
-            active={status !== "All Status"}
-            className="min-w-[195px]"
+        {viewMode === "archived" ? (
+          <SearchFilterBar
+            className="mb-[18px]"
+            hasActiveFilters={Boolean(
+              search.trim() || archiveYear !== "ALL" || archiveMonth !== "ALL" || archiveType !== "all"
+            )}
+            onReset={() => {
+              setSearch("");
+              setArchiveYear("ALL");
+              setArchiveMonth("ALL");
+              setArchiveType("all");
+              setPage(1);
+            }}
           >
-            <option>All Status</option>
-            <option>In Transit</option>
-            <option>Delivered</option>
-            <option>Return to Hub</option>
-            <option>Pending RTH</option>
-          </FilterSelect>
-        </SearchFilterBar>
+            <SearchInput
+              value={search}
+              onChange={reset(setSearch)}
+              placeholder="Search archived ID, transaction no., seller, recipient or rider..."
+              ariaLabel="Search archived parcels"
+            />
+            <FilterSelect
+              value={archiveYear}
+              onChange={(e) => {
+                setArchiveYear(e.target.value);
+                setPage(1);
+              }}
+              ariaLabel="Filter archive by year"
+              icon="calendar"
+              active={archiveYear !== "ALL"}
+              className="min-w-[135px]"
+            >
+              <option value="ALL">All Years</option>
+              {archiveMeta.years.map((yr) => (
+                <option key={yr} value={String(yr)}>
+                  {yr}
+                </option>
+              ))}
+            </FilterSelect>
+            <FilterSelect
+              value={archiveMonth}
+              onChange={(e) => {
+                setArchiveMonth(e.target.value);
+                setPage(1);
+              }}
+              ariaLabel="Filter archive by month"
+              icon="calendar-days"
+              active={archiveMonth !== "ALL"}
+              className="min-w-[155px]"
+            >
+              <option value="ALL">All Months</option>
+              {MONTH_OPTIONS.map(([num, name]) => (
+                <option key={num} value={String(num)}>
+                  {name}
+                </option>
+              ))}
+            </FilterSelect>
+            <FilterSelect
+              value={archiveType}
+              onChange={(e) => {
+                setArchiveType(e.target.value);
+                setPage(1);
+              }}
+              ariaLabel="Filter by completion type"
+              icon="filter"
+              active={archiveType !== "all"}
+              className="min-w-[165px]"
+            >
+              <option value="all">All Completed</option>
+              <option value="delivered">Delivered</option>
+              <option value="rth_confirmed">Confirmed RTH</option>
+            </FilterSelect>
+          </SearchFilterBar>
+        ) : (
+          <SearchFilterBar
+            className="mb-[18px]"
+            hasActiveFilters={Boolean(search.trim() || status !== "All Status")}
+            onReset={() => {
+              setSearch("");
+              setStatus("All Status");
+              setPage(1);
+            }}
+          >
+            <SearchInput
+              value={search}
+              onChange={reset(setSearch)}
+              placeholder="Search parcel ID, transaction no., seller, recipient or rider..."
+              ariaLabel="Search parcels"
+            />
+            <FilterSelect
+              value={status}
+              onChange={reset(setStatus)}
+              ariaLabel="Filter by status"
+              icon="filter"
+              active={status !== "All Status"}
+              className="min-w-[195px]"
+            >
+              <option>All Status</option>
+              <option>In Transit</option>
+              <option>Delivered</option>
+              <option>Return to Hub</option>
+              <option>Pending RTH</option>
+            </FilterSelect>
+          </SearchFilterBar>
+        )}
 
         {/* Desktop & Tablet Table View */}
         <div className={`hidden min-[701px]:block ${tableScroll} !border-[#e5e8ee] dark:!border-night-line`}>
@@ -1045,13 +1293,13 @@ export default function Parcels() {
                 <SortTh k="seller">Seller</SortTh>
                 <SortTh k="recipient">Recipient</SortTh>
                 <SortTh k="rider">Rider</SortTh>
-                <SortTh k="ts">Date</SortTh>
+                <SortTh k="ts">{viewMode === "archived" ? "Completed Date" : "Date"}</SortTh>
                 <th className={`${th} !text-white/90`}>Status</th>
                 <th className={`${th} !text-white/90 text-center`}>Action</th>
               </tr>
             </thead>
 
-            {loading ? (
+            {activeLoading ? (
               <TableSkeleton rows={PAGE_SIZE} cols={7} />
             ) : (
               <tbody>
@@ -1096,7 +1344,7 @@ export default function Parcels() {
                     <td className={td}>{parcel.recipient}</td>
                     <td className={td}>{parcel.rider}</td>
                     <td className={`${td} whitespace-nowrap`}>
-                      {parcel.dateLabel}
+                      {viewMode === "archived" ? parcel.completedDateLabel : parcel.dateLabel}
                     </td>
                     <td className={td}>
                       <StatusBadge
@@ -1108,6 +1356,12 @@ export default function Parcels() {
                           <Icon name="archive" className="mr-1 text-[10px]" />
                           Archived{parcel.archivedByName ? ` by ${parcel.archivedByName}` : ""}
                           {parcel.archivedAt ? ` · ${formatDay(parcel.archivedAt)}` : ""}
+                        </span>
+                      )}
+                      {viewMode === "archived" && !parcel.isArchived && parcel.archiveSource === "monthly_rollover" && (
+                        <span className="mt-1 block text-[11px] font-semibold text-slate-500 dark:text-[#a8a098]">
+                          <Icon name="calendar-days" className="mr-1 text-[10px]" />
+                          Monthly Archive
                         </span>
                       )}
                       {parcel.deliveryHold && !parcel.isArchived && (
@@ -1171,30 +1425,37 @@ export default function Parcels() {
             )}
           </table>
 
-          {!loading && offlineEmpty && (
+          {!activeLoading && offlineEmpty && (
             <div className="p-4">
               <OfflineState compact title="Parcel records unavailable offline" text="Reconnect to load parcel records from the hub." onRetry={reloadParcels} />
             </div>
           )}
 
-          {!loading && !offlineEmpty && !error && rows.length === 0 && (
+          {!activeLoading && !offlineEmpty && !(viewMode === "active" ? error : archivedError) && rows.length === 0 && (
             <EmptyState
-              title="No parcels found"
-              text="Try a different search or filter."
+              title={viewMode === "archived" ? "No archived completed parcels" : "No parcels found"}
+              text={
+                viewMode === "archived"
+                  ? "Try selecting a different month, year, or search term."
+                  : "Try a different search or filter."
+              }
             />
           )}
         </div>
 
         {/* Mobile Card View */}
         <div className="min-[701px]:hidden space-y-3">
-          {loading && <ParcelCardListSkeleton count={4} label="Loading parcels" />}
-          {!loading && offlineEmpty && (
+          {activeLoading && <ParcelCardListSkeleton count={4} label="Loading parcels" />}
+          {!activeLoading && offlineEmpty && (
             <OfflineState compact title="Parcel records unavailable offline" text="Reconnect to load parcel records from the hub." onRetry={reloadParcels} />
           )}
-          {!loading && !offlineEmpty && !error && rows.length === 0 && (
-            <EmptyState title="No parcels found" text="Try a different search or filter." />
+          {!activeLoading && !offlineEmpty && !error && rows.length === 0 && (
+            <EmptyState
+              title={viewMode === "archived" ? "No archived completed parcels" : "No parcels found"}
+              text={viewMode === "archived" ? "Try selecting a different month, year, or search term." : "Try a different search or filter."}
+            />
           )}
-          {!loading &&
+          {!activeLoading &&
             pageRows.map((parcel) => (
               <article
                 key={parcel.parcelId ?? parcel.id}
@@ -1246,9 +1507,11 @@ export default function Parcels() {
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#eee] pt-2.5 text-[12px] dark:border-night-line">
                   <span className="text-[#999]">
-                    {parcel.isArchived
-                      ? `Archived${parcel.archivedByName ? ` by ${parcel.archivedByName}` : ""}`
-                      : parcel.dateLabel}
+                    {viewMode === "archived"
+                      ? `Completed · ${parcel.completedDateLabel}`
+                      : parcel.isArchived
+                        ? `Archived${parcel.archivedByName ? ` by ${parcel.archivedByName}` : ""}`
+                        : parcel.dateLabel}
                   </span>
                   <div className="flex items-center gap-2">
                     {parcel.canArchive && (

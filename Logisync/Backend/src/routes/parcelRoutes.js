@@ -36,6 +36,7 @@ const {
   coordinatorListRth,
   coordinatorScanVerifyRth,
   coordinatorConfirmRth,
+  coordinatorListMonthlyArchive,
   coordinatorArchiveParcel,
   coordinatorRestoreParcel,
   getParcelHistory
@@ -80,6 +81,7 @@ router.post("/scan-unified", authenticateToken, scanUnified);
 // Coordinator Return to Hub & Archive Management (ilagay bago ang /coordinator/:parcelId)
 router.get("/coordinator/rth", authenticateToken, authorizeRoles("coordinator"), coordinatorListRth);
 router.post("/coordinator/rth/scan-verify", authenticateToken, authorizeRoles("coordinator"), coordinatorScanVerifyRth);
+router.get("/coordinator/archive", authenticateToken, authorizeRoles("coordinator"), coordinatorListMonthlyArchive);
 router.post("/coordinator/:parcelId/rth-confirm", authenticateToken, authorizeRoles("coordinator"), coordinatorConfirmRth);
 router.post("/coordinator/:parcelId/archive", authenticateToken, authorizeRoles("coordinator"), coordinatorArchiveParcel);
 router.post("/coordinator/:parcelId/restore", authenticateToken, authorizeRoles("coordinator"), coordinatorRestoreParcel);
