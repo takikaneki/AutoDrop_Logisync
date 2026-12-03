@@ -299,7 +299,14 @@ export default function Parcels() {
         throw new Error("Invalid parcel data returned by the server.");
       }
       syncCustomersFromParcels(data.parcels);
-      return data.parcels.map(mapParcel);
+      // Rejected parcels belong strictly in the Verification module (Failed / Stay at Hub), not Coordinator Parcel Records
+      return data.parcels
+        .map(mapParcel)
+        .filter(
+          (p) =>
+            p.status !== "Rejected" &&
+            String(p.verification || "").toUpperCase() !== "REJECTED"
+        );
     },
     { initialData: [] }
   );

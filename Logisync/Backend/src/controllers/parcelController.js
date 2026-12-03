@@ -2711,8 +2711,11 @@ async function listParcels(req, res) {
       conditions.push(COMPLETED_ELIGIBLE_SQL);
     } else if (archivedMode !== "all") {
       conditions.push("COALESCE(p.is_archived, FALSE) = FALSE");
-      // Keep historical completed records from previous months separate from active parcel monitoring
+      // Keep historical completed records from previous months and rejected verification parcels separate from active parcel monitoring
       if (scope === "monitoring") {
+        conditions.push(
+          `UPPER(COALESCE(p.status, '')) <> 'REJECTED' AND UPPER(COALESCE(p.verification_status, '')) <> 'REJECTED'`
+        );
         conditions.push(
           `NOT (
             ${COMPLETED_ELIGIBLE_SQL}
