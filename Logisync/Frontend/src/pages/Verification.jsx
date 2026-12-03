@@ -698,6 +698,14 @@ export default function Verification() {
                 </div>
                 <div>
                   <span className="block text-[11.5px] font-semibold uppercase text-[#888]">
+                    Quantity
+                  </span>
+                  <strong className="mt-0.5 block text-[#27364f] dark:text-[#f1eeeb]">
+                    {p.quantity ?? 1}
+                  </strong>
+                </div>
+                <div>
+                  <span className="block text-[11.5px] font-semibold uppercase text-[#888]">
                     Discreet Privacy Mode
                   </span>
                   <strong className="mt-0.5 block text-[#27364f] dark:text-[#f1eeeb]">
