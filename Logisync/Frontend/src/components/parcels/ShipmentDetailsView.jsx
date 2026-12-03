@@ -828,7 +828,7 @@ export default function ShipmentDetailsView({
                           <span className="h-2.5 w-2.5 rounded-full bg-brand" />
                         </span>
                         <div className="min-w-0 flex-1 rounded-xl border border-[#e5e7eb] bg-[#f8fafc] p-3.5 dark:border-night-line dark:bg-night-soft">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-col gap-0.5">
                             <span className="text-[14px] font-bold text-[#1e293b] dark:text-white">
                               {item.previous_status ? `${item.previous_status} → ` : ""}{item.new_status}
                             </span>
