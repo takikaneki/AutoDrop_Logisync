@@ -4,7 +4,7 @@ import { panel } from "../components/styles.js";
 import Icon from "../components/Icon.jsx";
 
 const faqs = [
-  ["How do I verify a parcel?", "Open Verification, press the scan button on a parcel, review the seller's packing video and declaration details, then choose Verify, Request Reupload, or Reject."],
+  ["How do I verify a parcel?", "Open Verification, press the scan button on a parcel, review the seller's packing video and declaration details, then choose Verify or Reject."],
   ["How do I confirm a Return to Hub (RTH) parcel?", "On the Dashboard under Return to Hub (RTH) Physical Verification, click Scan Parcel QR and scan the physical QR code attached to the returned parcel with your camera to confirm its physical arrival at the hub."],
   ["How do I send an announcement?", "Click the megaphone icon in the top header, write your message, choose Riders and/or Sellers, then press Send Alert. Past announcements are tracked in Notifications."],
   ["How do I generate a parcel report?", "Open Parcel Records and click Generate Report in the upper-right corner. Filter by status, seller, rider, or date range, then export as CSV or save as PDF."],

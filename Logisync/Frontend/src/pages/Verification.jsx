@@ -828,12 +828,11 @@ export default function Verification() {
 
             {canDecide ? (
               <div>
-                <label htmlFor="remarks" className="mb-1.5 block text-[13px] font-semibold">Remarks <span className="font-normal text-[#999]">(required for reject or reupload)</span></label>
-                <textarea id="remarks" rows={3} value={remarks} onChange={(e) => { setRemarks(e.target.value); setRemarksError(""); }} className={textareaCls} placeholder="e.g. The video is too dark. Please record the sealing again." />
+                <label htmlFor="remarks" className="mb-1.5 block text-[13px] font-semibold">Remarks <span className="font-normal text-[#999]">(required for reject)</span></label>
+                <textarea id="remarks" rows={3} value={remarks} onChange={(e) => { setRemarks(e.target.value); setRemarksError(""); }} className={textareaCls} placeholder="e.g. The video is too dark. Parcel rejected due to unclear sealing proof." />
                 {remarksError && <p role="alert" className="mt-1 text-[13px] text-[#d94a4a]">{remarksError}</p>}
                 <div className="mt-4 flex flex-wrap gap-2.5">
                   <button disabled={deciding} className={btnPrimary} onClick={() => decide("verify", "Verified parcel")}><Icon name="check" /> Verify Parcel</button>
-                  <button disabled={deciding} className={btnGhost} onClick={() => decide("request-reupload", "Requested reupload")}><Icon name="undo-2" /> Request reupload</button>
                   <button disabled={deciding} className={btnDanger} onClick={() => decide("reject", "Rejected parcel")}><Icon name="circle-x" /> Reject Parcel</button>
                 </div>
               </div>
