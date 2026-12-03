@@ -219,9 +219,15 @@ function mapParcel(rawParcel, index) {
   };
 }
 
+const hasAssignedRider = (p) => {
+  const riderName = String(p?.rider || "").trim();
+  return Boolean(riderName && riderName.toLowerCase() !== "unassigned" && riderName !== "—");
+};
+
 const filterReportRows = (parcels, q) =>
   parcels.filter(
     (p) =>
+      hasAssignedRider(p) &&
       (q.status === "All" ||
         p.status === q.status ||
         (q.status === "In Transit" && (p.status === "In Transit" || p.status === "Rescheduled")) ||
@@ -467,6 +473,10 @@ export default function Parcels() {
       return toast("The start date must be before the end date.", "error");
     }
     const rows = filterReportRows(reportSource, reportQuery);
+    if (rows.length === 0) {
+      setReportResult({ id: null, query: { ...reportQuery }, rows: [] });
+      return toast("Cannot generate report: no parcels with an assigned rider match your filters.", "error");
+    }
     const today = new Date().toISOString().slice(0, 10);
     const id = `Report-${today}-${String(history.length + 1).padStart(3, "0")}`;
     setReportResult({ id, query: { ...reportQuery }, rows });
