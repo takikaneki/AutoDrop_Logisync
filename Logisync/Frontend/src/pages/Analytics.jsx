@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import Topbar from "../components/Topbar.jsx";
 import { inputCls, panel } from "../components/styles.js";
 import { useParcels, useRiders } from "../store/records.js";
@@ -69,7 +69,7 @@ export default function Analytics() {
         ))}
       </section>
 
-      <section className="grid grid-cols-[2fr_1fr] gap-6 mb-6 max-[1100px]:grid-cols-1">
+      <section className="grid grid-cols-1 gap-6 mb-6">
         <div className={`${panel} p-6 min-w-0`}>
           <div className="flex items-center justify-between gap-3 mb-5">
             <h2 className="text-[17px] font-bold">Parcels per day</h2>
@@ -98,21 +98,6 @@ export default function Analytics() {
                 <Bar dataKey="In Transit" stackId="a" fill={COLORS["In Transit"]} />
                 <Bar dataKey="Failed Delivery" stackId="a" fill={COLORS["Failed Delivery"]} radius={[5, 5, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className={`${panel} p-6 min-w-0`}>
-          <h2 className="text-[17px] font-bold mb-5">Status breakdown</h2>
-          <div className="h-[320px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={data.pie} dataKey="value" nameKey="name" innerRadius={62} outerRadius={100} paddingAngle={2}>
-                  {data.pie.map((s) => <Cell key={s.name} fill={COLORS[s.name]} />)}
-                </Pie>
-                <Tooltip />
-                <Legend iconType="circle" wrapperStyle={{ fontSize: 13 }} />
-              </PieChart>
             </ResponsiveContainer>
           </div>
         </div>

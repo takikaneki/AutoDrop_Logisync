@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import Topbar from "../components/Topbar.jsx";
 import { EmptyState, StatusBadge, TableSkeleton } from "../components/ui.jsx";
 import BentoKpiRow from "../components/dashboard/BentoKpiRow.jsx";
@@ -19,7 +19,7 @@ import { FilterSelect } from "../components/SearchFilterBar.jsx";
 import { listParcels } from "../services/parcelService.js";
 import { useNetworkResource } from "../hooks/useNetworkResource.js";
 import { parcelStats } from "../utils/stats.js";
-import { buildParcelSeries, statusTotals } from "../utils/analytics.js";
+import { buildParcelSeries } from "../utils/analytics.js";
 import { getParcelStatus } from "../utils/parcelStatus.js";
 import { formatDate } from "../utils/format.js";
 import Icon from "../components/Icon.jsx";
@@ -102,7 +102,6 @@ export default function Dashboard() {
   const changePeriod = (p) => { setPeriod(p); setWeekOffset(0); };
 
   const series = useMemo(() => buildParcelSeries(real, period, weekOffset), [real, period, weekOffset]);
-  const pie = useMemo(() => statusTotals(real), [real]);
 
   const recentRows = useMemo(() => {
     return real.slice(0, 6).map((p) => ({
@@ -253,7 +252,7 @@ export default function Dashboard() {
       {/* 2. ANALYTICS */}
       <h2 className="mb-4 max-[600px]:mb-3 text-[19px] max-[600px]:text-[17px] font-bold"><Icon name="trending-up" className="mr-2 text-orange-500" />Analytics</h2>
 
-      <section className="mb-6 max-[600px]:mb-4 grid grid-cols-[1.9fr_1fr] items-stretch gap-5 max-[600px]:gap-4 max-[1023px]:grid-cols-1">
+      <section className="mb-6 max-[600px]:mb-4 grid grid-cols-1 gap-5 max-[600px]:gap-4">
         <div className={panel}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-[17px] max-[600px]:text-[15.5px] font-bold">{TITLES[period]}</h3>
@@ -332,74 +331,6 @@ export default function Dashboard() {
                 <Bar dataKey="In Transit" stackId="a" fill={COLORS["In Transit"]} maxBarSize={isMobile ? 28 : 48} />
                 <Bar dataKey="Failed" stackId="a" fill={COLORS.Failed} radius={[5, 5, 0, 0]} maxBarSize={isMobile ? 28 : 48} />
               </BarChart>
-            </ResponsiveContainer>
-          </div>
-          )}
-        </div>
-
-        <div className={panel}>
-          <div className="mb-4 max-[600px]:mb-2 flex flex-wrap items-start justify-between gap-3">
-            <h3 className="text-[17px] max-[600px]:text-[15.5px] font-bold">Status breakdown</h3>
-            {!loadingStats && !offlineEmpty && (
-              <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[12px]">
-                {(() => {
-                  const totalPie = pie.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
-                  return pie.map((item) => {
-                    const val = Number(item.value) || 0;
-                    const pct = totalPie ? Math.round((val / totalPie) * 100) : 0;
-                    return (
-                      <span
-                        key={item.name}
-                        className="inline-flex items-center gap-1.5 font-semibold tabular-nums text-[#475569] dark:text-[#d1c9c2]"
-                      >
-                        <span
-                          className="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: COLORS[item.name] }}
-                        />
-                        <span className="font-bold text-[#0f172a] dark:text-white">{val}</span>
-                        <span className="text-[#94a3b8]">({pct}%)</span>
-                      </span>
-                    );
-                  });
-                })()}
-              </div>
-            )}
-          </div>
-          {loadingStats ? (
-            <ChartCardSkeleton variant="donut" heightClass="h-[380px] max-[820px]:h-[275px]" />
-          ) : offlineEmpty ? (
-            <OfflineState compact title="Status breakdown unavailable" text="Reconnect to view live status percentages." onRetry={reloadParcels} />
-          ) : (
-          <div className="h-[380px] max-[820px]:h-[275px] w-full min-w-0 overflow-hidden">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart margin={{ top: 6, right: 6, left: 6, bottom: 6 }}>
-                <Pie
-                  data={pie}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="45%"
-                  innerRadius={isMobile ? 50 : 70}
-                  outerRadius={isMobile ? 80 : 112}
-                  paddingAngle={2}
-                  stroke="none"
-                >
-                  {pie.map((s) => <Cell key={s.name} fill={COLORS[s.name]} />)}
-                </Pie>
-                <Tooltip />
-                <Legend
-                  iconType="circle"
-                  iconSize={isMobile ? 9 : 12}
-                  verticalAlign="bottom"
-                  align="center"
-                  height={36}
-                  wrapperStyle={
-                    isMobile
-                      ? { fontSize: 12, paddingTop: 12, lineHeight: "18px" }
-                      : { fontSize: 13, paddingTop: 10 }
-                  }
-                />
-              </PieChart>
             </ResponsiveContainer>
           </div>
           )}
