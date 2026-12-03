@@ -248,11 +248,7 @@ export default function CoordinatorAnalytics() {
     const verifiedPct = total ? Math.round((verified / total) * 100) : 0;
     const notVerifiedPct = total ? 100 - verifiedPct : 0;
 
-    // 2. Parcels Rate (Hub Dispatch Rate) = Dispatched / Verified Parcels
-    const parcelsDispatchedPct = verified ? Math.round((dispatched / verified) * 100) : 0;
-    const readyAtHubPct = verified ? 100 - parcelsDispatchedPct : 0;
-
-    // 3. Delivery Rate = Delivered / Dispatched Parcels
+    // 2. Delivery Rate = Delivered / Dispatched Parcels
     const deliveryPct = dispatched ? Math.round((delivered / dispatched) * 100) : 0;
     const remainingDeliveryPct = dispatched ? 100 - deliveryPct : 0;
 
@@ -273,8 +269,6 @@ export default function CoordinatorAnalytics() {
       notDeliveredDispatched,
       verifiedPct,
       notVerifiedPct,
-      parcelsDispatchedPct,
-      readyAtHubPct,
       deliveryPct,
       remainingDeliveryPct,
     };
@@ -296,7 +290,7 @@ export default function CoordinatorAnalytics() {
       <div className="hidden min-[821px]:block">
         <Topbar
           title="Analytics"
-          subtitle="Hub overview of Verification Rate, Parcels Rate, and Delivery Rate."
+          subtitle="Hub overview of Verification Rate and Delivery Rate."
         />
       </div>
 
@@ -328,8 +322,8 @@ export default function CoordinatorAnalytics() {
           <LoadErrorState title="Unable to load analytics" message={error} onRetry={reload} />
         ) : (
           <>
-            {/* 3 Primary Rate Donut Cards */}
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {/* 2 Primary Rate Donut Cards */}
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <RateDonutCard
                 title="Verification Rate"
                 subtitle="Verified vs. total parcels"
@@ -344,24 +338,6 @@ export default function CoordinatorAnalytics() {
                 secondaryLabel="Not Verified"
                 secondaryCount={stats.notVerified}
                 secondaryPct={stats.notVerifiedPct}
-                liveLabel={liveLabel}
-                loading={loading}
-              />
-
-              <RateDonutCard
-                title="Parcels Rate"
-                subtitle="Dispatched vs. verified hub parcels"
-                pct={stats.parcelsDispatchedPct}
-                centerLabel="Dispatched"
-                strokeClass="stroke-blue-600 dark:stroke-blue-500"
-                dotClass="bg-blue-600 dark:bg-blue-500"
-                badgeClass="bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400"
-                icon="package"
-                primaryLabel="Dispatched"
-                primaryCount={stats.dispatched}
-                secondaryLabel="Ready at Hub"
-                secondaryCount={stats.readyAtHub}
-                secondaryPct={stats.readyAtHubPct}
                 liveLabel={liveLabel}
                 loading={loading}
               />
