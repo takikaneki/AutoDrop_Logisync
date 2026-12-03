@@ -40,11 +40,16 @@ function shortParcelId(id) {
   return `${str.slice(0, 2)}-${str.slice(-6)}`;
 }
 
+const isRejectedParcel = (p) =>
+  String(p?.raw_status || p?.status || "").toUpperCase() === "REJECTED" ||
+  String(p?.verification_status || "").toUpperCase() === "REJECTED";
+
 const FILTERS = [
-  { key: "NEEDS_VIDEO", label: "Needs Video", icon: "video", tone: "orange", match: (p) => PENDING.includes(p.status) },
-  { key: "UNDER_VERIFICATION", label: "Under Verification", icon: "clock", tone: "yellow", match: (p) => p.status === "VIDEO_SUBMITTED" },
-  { key: "VERIFIED", label: "Verified / In Delivery", icon: "circle-check", tone: "green", match: (p) => ["VERIFIED", "OUT_FOR_DELIVERY", "RESCHEDULED", "DELIVERED"].includes(p.status) && !p.returnToHub && !p.rth_status },
-  { key: "RETURN_TO_HUB", label: "Return to Hub / Failed", icon: "undo-2", tone: "red", match: (p) => ["RETURN_TO_HUB", "REJECTED", "DELIVERY_FAILED", "RTH_PENDING", "RTH_CONFIRMED"].includes(p.status) || Boolean(p.returnToHub || p.rth_status) },
+  { key: "NEEDS_VIDEO", label: "Needs Video", icon: "video", tone: "orange", match: (p) => !isRejectedParcel(p) && PENDING.includes(p.status) },
+  { key: "UNDER_VERIFICATION", label: "Under Verification", icon: "clock", tone: "yellow", match: (p) => !isRejectedParcel(p) && p.status === "VIDEO_SUBMITTED" },
+  { key: "VERIFIED", label: "Verified / In Delivery", icon: "circle-check", tone: "green", match: (p) => !isRejectedParcel(p) && ["VERIFIED", "OUT_FOR_DELIVERY", "RESCHEDULED", "DELIVERED"].includes(p.status) && !p.returnToHub && !p.rth_status },
+  { key: "RETURN_TO_HUB", label: "Return to Hub / Failed", icon: "undo-2", tone: "red", match: (p) => !isRejectedParcel(p) && (["RETURN_TO_HUB", "DELIVERY_FAILED", "RTH_PENDING", "RTH_CONFIRMED"].includes(p.status) || Boolean(p.returnToHub || p.rth_status)) },
+  { key: "REJECTED", label: "Rejected", icon: "circle-x", tone: "red", match: isRejectedParcel },
 ];
 const BUCKETS = { FLAGGED: "Flagged", PENDING: "Pending", DELIVERED: "Delivered" };
 
@@ -160,17 +165,18 @@ export default function ParcelRecords() {
         </div>
       )}
 
-      {/* MOBILE LALAMOVE-STYLE WHITE 4-TAB FILTER BAR (max-[820px] ONLY) */}
+      {/* MOBILE LALAMOVE-STYLE WHITE 5-TAB FILTER BAR (max-[820px] ONLY) */}
       <div
         role="tablist"
         aria-label="Filter parcels by status"
-        className={`sticky top-0 z-30 -mx-3.5 -mt-3.5 mb-3 max-[380px]:-mx-2.5 grid grid-cols-4 border-b border-[#eceef2] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] min-[821px]:hidden dark:border-night-line dark:bg-night-panel ${reportOpen ? "print:hidden" : ""}`}
+        className={`sticky top-0 z-30 -mx-3.5 -mt-3.5 mb-3 max-[380px]:-mx-2.5 grid grid-cols-5 border-b border-[#eceef2] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] min-[821px]:hidden dark:border-night-line dark:bg-night-panel ${reportOpen ? "print:hidden" : ""}`}
       >
         {[
           { key: "NEEDS_VIDEO", label: "Needs Video", filter: FILTERS[0] },
           { key: "UNDER_VERIFICATION", label: "Under Verif.", filter: FILTERS[1] },
           { key: "VERIFIED", label: "Verified", filter: FILTERS[2] },
           { key: "RETURN_TO_HUB", label: "Return / Failed", filter: FILTERS[3] },
+          { key: "REJECTED", label: "Rejected", filter: FILTERS[4] },
         ].map((tab) => {
           const active = status === tab.key;
           return (
@@ -228,15 +234,15 @@ export default function ParcelRecords() {
         </button>
       </div>
 
-      {/* DESKTOP 4-CARD SUMMARY GRID (min-[821px] — 100% unchanged) */}
-      <div className={`hidden min-[821px]:block ${reportOpen ? "print:hidden" : ""}`}>
-        <StatGrid>
+      {/* DESKTOP 5-CARD SUMMARY GRID (min-[821px]) */}
+      <div className={`hidden min-[821px]:block mb-7 ${reportOpen ? "print:hidden" : ""}`}>
+        <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
           {FILTERS.map((f) => (
             <button key={f.key} type="button" onClick={() => toggle(f.key)} aria-pressed={status === f.key} className="block h-full text-left rounded-2xl focus:outline-none [&>div]:h-full">
               <StatCard label={f.label} value={loading ? "…" : countOf(f)} icon={f.icon} tone={f.tone} interactive active={status === f.key} />
             </button>
           ))}
-        </StatGrid>
+        </section>
       </div>
 
       <section className={`${tableCard} p-[26px] max-[600px]:p-4 ${reportOpen ? "print:hidden" : ""}`}>
